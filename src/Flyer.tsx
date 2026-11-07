@@ -1,0 +1,184 @@
+import {
+  clock,
+  roles,
+  totals,
+  transitions,
+  type Game,
+  type Plan,
+} from "./engine";
+export function flyerText(g: Game, p: Plan) {
+  const name = (id: string) => p.names[id];
+  const t = totals(p);
+  return [
+    `TOUCHLINE • ${g.date} • ${g.opponent || "Indoor soccer"} • Version ${p.version} • Seed ${p.seed}`,
+    `STARTING SEVEN: ${p.intervals[0].lineup.map((id, r) => `${roles[r]}: ${name(id)}`).join("; ")}`,
+    `Goalkeepers: 1H ${name(p.keepers[0])}; 2H ${name(p.keepers[1])}`,
+    ...p.intervals.map(
+      (i) =>
+        `${clock(i.from)}–${clock(i.to)} | ${i.lineup.map((id, r) => `${roles[r]} ${name(id)}`).join("; ")} | BENCH: ${i.bench.map(name).join(", ") || "None"}`,
+    ),
+    ...transitions(p).map(
+      (e) =>
+        `${clock(e.clock)} OUT: ${e.out.map(name).join(", ") || "None"} | IN: ${e.in.map(name).join(", ") || "None"} | ${e.moves.map((m) => `${name(m.id)} ${m.from} → ${m.to}`).join("; ")}`,
+    ),
+    ...Object.keys(t.total).map(
+      (id) =>
+        `${name(id)}: total ${clock(t.total[id])}; field ${clock(t.total[id] - t.goal[id])}; goal ${clock(t.goal[id])}`,
+    ),
+    "Goalkeeper volunteers receive extra field time, ideally 15 minutes, as a reward. Other field minutes are balanced as practical.",
+    ...p.warnings,
+  ].join("\n");
+}
+export default function Flyer({
+  game: g,
+  plan: p,
+}: {
+  game: Game;
+  plan: Plan;
+}) {
+  const name = (id: string) => p.names[id],
+    t = totals(p);
+  return (
+    <article
+      className={
+        Object.keys(p.names).length > 12 ? "flyer flyer-large" : "flyer"
+      }
+      id="coaching-flyer"
+    >
+      <header className="flyer-head">
+        <div>
+          <div className="eyebrow">TOUCHLINE / MATCHDAY PLAN</div>
+          <h1>{g.opponent || "Let’s play."}</h1>
+          <p>
+            {g.date} · {Object.keys(p.names).length} attending · 45 minutes ·
+            7v7
+          </p>
+        </div>
+        <div className="version">
+          VERSION {p.version}
+          <small>
+            {g.id.slice(0, 8)}
+            <br />
+            Seed {p.seed}
+          </small>
+        </div>
+      </header>
+      <div className="keeper-strip">
+        <span>
+          <b>1ST HALF GK</b> {name(p.keepers[0])}
+        </span>
+        <span>
+          <b>2ND HALF GK</b> {name(p.keepers[1])}
+        </span>
+      </div>
+      <section>
+        <div className="section-label">45:00 / STARTING SEVEN</div>
+        <div className="pitch">
+          <div className="pitch-circle" />
+          {[[4, 5, 6], [3], [1, 2], [0]].map((row, k) => (
+            <div className="pitch-row" key={k}>
+              {row.map((r) => (
+                <div className="player-chip" key={r}>
+                  <b>{roles[r]}</b>
+                  <span>{name(p.intervals[0].lineup[r])}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <p className="bench-line">
+          <b>Starting bench:</b>{" "}
+          {p.intervals[0].bench.map(name).join(" · ") ||
+            "No bench — all seven play"}
+        </p>
+      </section>
+      <section>
+        <div className="section-label">COUNTDOWN / SUBSTITUTION CALLS</div>
+        <div className="sub-grid">
+          {transitions(p).map((e) => (
+            <div className="sub-call" key={e.clock}>
+              <strong>
+                {clock(e.clock)}
+                {e.clock === 22.5 && <small>HALFTIME</small>}
+              </strong>
+              <div>
+                <p>
+                  <b className="out">OUT</b>{" "}
+                  {e.out.map(name).join(", ") || "No players leave"}
+                </p>
+                <p>
+                  <b className="in">IN</b>{" "}
+                  {e.in.map(name).join(", ") || "No players enter"}
+                </p>
+                {e.moves.length > 0 && (
+                  <p className="moves">
+                    {e.moves
+                      .map((m) => `${name(m.id)}: ${m.from} → ${m.to}`)
+                      .join(" · ")}
+                  </p>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="interval-section">
+        <div className="section-label">EVERY SHIFT / ACTIVE LINEUP + BENCH</div>
+        {p.intervals.map((i) => (
+          <div className="interval" key={i.from}>
+            <b>
+              {clock(i.from)} – {clock(i.to)}
+            </b>
+            <div>
+              <p>
+                {["GK", "D", "M", "F"].map((role) => (
+                  <span key={role}>
+                    <strong>{role}</strong>{" "}
+                    {i.lineup
+                      .filter((_, r) => roles[r] === role)
+                      .map(name)
+                      .join(", ")}{" "}
+                  </span>
+                ))}
+              </p>
+              <p className="muted">
+                <b>Bench</b> {i.bench.map(name).join(", ") || "None"}
+              </p>
+            </div>
+          </div>
+        ))}
+      </section>
+      <section>
+        <div className="section-label">MINUTES / EVERY PLAYER COUNTS</div>
+        <div className="minutes-grid">
+          {Object.keys(t.total).map((id) => (
+            <div key={id}>
+              <span>{name(id)}</span>
+              <b>{clock(t.total[id])}</b>
+              <small>
+                Field {clock(t.total[id] - t.goal[id])} · GK {clock(t.goal[id])}
+              </small>
+            </div>
+          ))}
+        </div>
+        <p className="bonus">
+          Goalkeeper bonus: volunteers receive additional field time, ideally
+          15:00 each. Their total minutes may be higher. All intervals keep
+          seven on the field.
+        </p>
+        {p.warnings.map((w) => (
+          <p className="warning" key={w}>
+            {w}
+          </p>
+        ))}
+      </section>
+      <footer>
+        45:00 kickoff → 22:30 halftime → 0:00 full time · Generated{" "}
+        {new Date(p.generatedAt).toLocaleString()}
+        <br />
+        Use the latest version. Draft plans do not count toward season
+        statistics.
+      </footer>
+    </article>
+  );
+}

@@ -1,1 +1,95 @@
-# indoor-
+# Touchline · Indoor Coach
+
+A working, mobile-first indoor soccer lineup planner for a girls’ team. Built with React, TypeScript and Vite. No server, account, subscription or database is needed.
+
+**Site:** https://coxusw.github.io/indoor-/
+
+## Publish on GitHub Pages
+
+1. Open **Settings → Pages** in this repository.
+2. Under **Build and deployment**, select **GitHub Actions** as the source. This is a one-time administrator action if the connected integration cannot enable Pages.
+3. Push to `main`. The **Test and deploy to GitHub Pages** workflow installs dependencies, runs the scheduling tests, builds, uploads `dist`, and deploys it. You can also run the workflow manually from Actions.
+4. Open https://coxusw.github.io/indoor-/ after the deployment finishes.
+
+Vite’s base path is `/indoor-/`, matching the confirmed repository name, including its trailing hyphen. There is no client-side URL routing, so opening or refreshing the Pages URL works directly. If you rename the repository, update `base` in `vite.config.ts` and this URL.
+
+## Use it from your phone
+
+Open the site in Safari on your iPhone. For a convenient icon, use **Share → Add to Home Screen**. Use the menu at the upper left to switch between the planner, flyer, season, roster and saved games.
+
+1. The initial November 7, 2026 draft contains the ten confirmed players. Beth, Emerson, Hattie, Kristy and Margot are unchecked. Edit the date/opponent if needed.
+2. Tap attendance rows to confirm who is coming. The app accepts **every roster count of seven or more**, including 7, 8, 9, 10, 11, 12, 13, 14 and 15, as well as added players. Fewer than seven cannot generate a 7v7 plan.
+3. Choose automatic goalkeepers or select two players. Use **Lock order** to assign the selected first and second halves. A non-volunteer requires both manual selection and the explicit override checkbox. Set optional kickoff field-position locks.
+4. Press **Generate**. Review the starting formation, substitutions, bench and per-player totals on the generated flyer. Regenerate for a new seeded variation.
+5. At actual kickoff, press **Confirm Kickoff / Record Starters**. Only the seven at 45:00 receive starts. Attendance is committed once. Draft generation never changes season statistics.
+6. After the game, press **Complete game / Record minutes**. This records planned minutes; if reality differed, correct the actual attendance, kickoff roles and minutes under **Season Tracker → Edit actual results**. Use decimal minutes in that editor: 22:30 = 22.5. A repeated confirmation replaces the same record rather than adding another game.
+7. **Saved Games** opens drafts/current plans or the separate **Recorded plan** snapshot captured when recording. Regenerating does not silently replace recorded results or their snapshot. Corrected results are used for stats; the snapshot remains the coaching plan, not a reconstruction of unscheduled on-field changes.
+
+New games always start with **empty attendance**. Each game saves independently and automatically. Attendance, keeper choices, date, starter locks or roster changes mark an old plan outdated; regenerate it before printing or recording. Completed history is preserved when a roster player is removed (archived).
+
+## Scheduling rules and fairness
+
+- Exactly seven distinct available players each interval: 1 GK, 2 D, 1 M, 3 F. Field eligibility is enforced. The engine rejects contradictory locks or insufficient eligible positions rather than inventing a lineup.
+- Countdown clock 45:00 → 0:00; halftime at 22:30. Two different willing selected keepers each play exactly 22:30 in goal. With seven present, both stay on the pitch all game; the app warns that resting the incoming goalkeeper is impossible.
+- With a bench, the second-half keeper must be benched immediately before halftime. This is a hard constraint, not a soft preference. Lineup changes always preserve seven players.
+- Goalkeeper selection prefers available primary volunteers Emerson and Maddie, followed by Izzy, Mak and other volunteers. Automatic order uses a seeded random draw weighted toward fewer prior first-half GK starts. For **November 7, 2026 only**, automatic selection puts Maddie first and Izzy second when available and willing; manual selections take precedence.
+- The optimizer searches designated times 30:00, 22:30, 15:00 and 7:30, with fewer events when practical and 37:30 as an additional candidate when it improves the constrained plan. Seven-player games change only at halftime.
+- Field minutes are balanced around a target while aiming for 15 additional field minutes per keeper, preserving positions and reducing substitutions, short shifts and long bench stretches. The ten-player acceptance roster achieves **37:30 each keeper and 30:00 each other player**.
+- Kickoff starter scoring favors a lower starts/actual-attendance ratio, with seeded randomness among comparable players and a smaller position-history term. First-half GK history is tracked separately from second-half field starts. Generating is isolated from recording.
+- This is a deterministic heuristic search, not a mathematical proof of a globally optimal schedule. Fixed substitution times, position restrictions and locks can limit exact equalization. Totals and warnings remain visible for coach review. Every result goes through independent structural validation before use.
+
+The seed and all structured intervals are saved, along with version, timestamp and player-name snapshots. The same state and seed reproduce the same intervals; regeneration creates a fresh seed. A recorded plan is preserved separately from later draft variations.
+
+## Flyer, print, download and share
+
+Flyers are rendered from the actual structured plan. The same schedule data supplies the formation, transition OUT/IN lists, keeper moves, each interval, bench and totals. Lilly Minton and Lily Dorsuleski remain distinguishable by full name.
+
+- **Print / PDF:** use browser printing. On iPhone, expand the print preview and use Share to save the PDF. Letter paper is configured. Typical rosters fit on one page; rosters over twelve use a two-page print layout rather than forcing tiny type. Disable the browser’s own print headers/footers if shown.
+- **PNG:** downloads a high-resolution image of the current rendered flyer. On iPhone, find it in Files/Downloads. Fonts fall back to system fonts if external font loading is unavailable.
+- **Download text:** always-available readable coaching plan.
+- **Share:** uses the native share sheet when supported and copies the plan to the clipboard otherwise. Browser permissions and cancellation may affect sharing.
+
+Flyers include the draft ID, version and seed. Outdated plans cannot be downloaded or recorded through the controls; printed stale views have an explicit warning.
+
+## Storage and backups
+
+All roster data, attendance, game drafts, recorded results and preferences are stored under `touchline-season-v1` in **this browser’s localStorage**. **Storage does not sync automatically between devices.** Private browsing, clearing website data, changing browsers or changing the site origin can lose/separate records. The app reports storage failures and offers a recovery export if existing data cannot be read.
+
+Use **Roster & Goalkeepers → Export Backup** regularly. **Import Backup** validates and then replaces the device’s entire season after confirmation. Export before importing. A sidebar export is also available. JSON backups include name/attendance data; store and share them deliberately. Season data is never written to the public GitHub repository or sent to a backend.
+
+**Reset season** clears committed results and recorded snapshots after confirmation, retaining roster and drafts. Removing a game deletes its results after confirmation; statistics are always recalculated from existing records, preventing double counting.
+
+## Local development
+
+Requires Node.js 22+ and npm.
+
+```sh
+npm ci
+npm run dev
+# http://localhost:5173/indoor-/
+npm test
+npm run build
+```
+
+The production output is `dist/`. Deployment needs no environment variables or secrets beyond GitHub Actions’ standard Pages/OIDC permissions. The scheduler runs in a Web Worker so the phone interface remains responsive.
+
+## Verification
+
+`npm test` covers every attendance count 7–15 with multiple seeds, unique available on-field players, formation shape, halftime keeper coverage, incoming-GK rest, full 45-minute timeline, 315-minute totals, the November exception, future randomness, volunteer override safeguards, starter locks, eligibility, deterministic replay, saved reloads, stale attendance edits, draft/stat isolation, idempotent recording and flyer schedule/transition consistency.
+
+`tests/smoke.mjs` exercises a real Chromium phone viewport: initial attendance → generate → PNG download → kickoff → completion → reload → season table → empty future draft → saved flyer → print PDF. Run with a local dev server and Chromium installed (`CHROMIUM_PATH` can override its executable). Optional screenshot/output directory is `ARTIFACT_DIR` (defaults to `/tmp/touchline-artifacts`).
+
+```sh
+node tests/smoke.mjs
+```
+
+## Main files
+
+- `src/engine.ts`: typed game model, seeded optimizer, independent validator, minutes, transitions, recording and computed statistics.
+- `src/worker.ts`: background schedule generation.
+- `src/main.tsx`: mobile planner, saved games, roster, season dashboard and actual-results editor.
+- `src/Flyer.tsx`: programmatic coaching flyer and text export.
+- `src/storage.ts`: persisted-state loading and backup validation.
+- `src/style.css`: responsive blue/white design and letter print layout.
+- `src/engine.test.tsx`, `tests/smoke.mjs`: engine and real-browser checks.
+- `.github/workflows/pages.yml`: test/build/deploy pipeline.

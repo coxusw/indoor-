@@ -1,0 +1,200 @@
+import { describe, it, expect } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  initialState,
+  initialRoster,
+  generate,
+  validate,
+  totals,
+  transitions,
+  stats,
+  recordGame,
+  outdated,
+  newGame,
+  roles,
+  clock,
+  type State,
+} from "./engine";
+import Flyer, { flyerText } from "./Flyer";
+import { parseBackup } from "./storage";
+function setup(n = 10) {
+  const s = initialState();
+  s.games[0].attendance = [
+    "p8",
+    "p2",
+    ...initialRoster
+      .filter((p) => !["p8", "p2"].includes(p.id))
+      .map((p) => p.id),
+  ].slice(0, n);
+  return s;
+}
+describe("Scheduling invariants", () => {
+  for (const n of [7, 8, 9, 10, 11, 12, 13, 14, 15])
+    it(`${n} attending: complete valid formation, half-time keepers, 315 minutes`, () => {
+      for (const seed of [1, 23, 152]) {
+        const s = setup(n),
+          g = s.games[0],
+          p = generate(s, g, seed);
+        expect(validate(p, g.attendance)).toEqual([]);
+        expect(p.keepers).toEqual(["p8", "p2"]);
+        expect(p.intervals[0].from).toBe(45);
+        expect(p.intervals.at(-1)!.to).toBe(0);
+        for (const i of p.intervals) {
+          expect(i.lineup).toHaveLength(7);
+          expect(new Set(i.lineup).size).toBe(7);
+          expect(roles).toEqual(["GK", "D", "D", "M", "F", "F", "F"]);
+          expect(i.lineup.every((id) => g.attendance.includes(id))).toBe(true);
+        }
+        const t = totals(p);
+        expect(Object.values(t.total).reduce((a, b) => a + b, 0)).toBe(315);
+        expect(t.goal.p8).toBe(22.5);
+        expect(t.goal.p2).toBe(22.5);
+        if (n > 7)
+          expect(p.intervals.find((i) => i.to === 22.5)!.bench).toContain("p2");
+        else expect(p.warnings.join()).toContain("cannot rest");
+      }
+    });
+  it("November 7 ten-player acceptance: rewarded keepers and equal field-player minutes", () => {
+    const s = initialState(),
+      g = s.games[0];
+    for (const seed of [1, 42, 98765]) {
+      const p = generate(s, g, seed),
+        t = totals(p);
+      expect(p.keepers).toEqual(["p8", "p2"]);
+      expect(t.total.p8).toBe(37.5);
+      expect(t.total.p2).toBe(37.5);
+      for (const id of g.attendance.filter((id) => !p.keepers.includes(id)))
+        expect(t.total[id]).toBe(30);
+      expect(p.intervals.find((i) => i.to === 22.5)!.bench).toContain("p2");
+    }
+  });
+  it("rejects fewer than seven and fewer than two willing keepers", () => {
+    const s = setup(7);
+    s.games[0].attendance.pop();
+    expect(() => generate(s, s.games[0], 1)).toThrow(/seven/);
+    const t = setup(10);
+    t.roster.forEach((p) => (p.willing = false));
+    expect(() => generate(t, t.games[0], 1)).toThrow(/goalkeepers/);
+  });
+  it("never uses unwilling goalkeepers without explicit manual override", () => {
+    const s = setup(10),
+      g = s.games[0];
+    g.keepers = ["p0", "p1"];
+    expect(() => generate(s, g, 1)).toThrow(/not willing/);
+    g.override = true;
+    g.orderLocked = true;
+    expect(generate(s, g, 1).keepers).toEqual(["p0", "p1"]);
+  });
+  it("prefers primary keepers and does not carry November exception into future games", () => {
+    const s = setup(15),
+      g = s.games[0];
+    g.date = "2026-11-14";
+    const orders = new Set();
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const p = generate(s, g, seed);
+      expect(p.keepers.slice().sort()).toEqual(["p11", "p8"]);
+      orders.add(p.keepers[0]);
+    }
+    expect(orders.size).toBe(2);
+    s.roster.find((p) => p.id === "p11")!.willing = false;
+    expect(generate(s, g, 1).keepers.slice().sort()).toEqual(["p2", "p8"]);
+  });
+  it("draft regeneration never increments season statistics", () => {
+    const s = setup(10),
+      g = s.games[0];
+    g.plan = generate(s, g, 1);
+    g.version = g.plan.version;
+    const before = stats(s);
+    g.plan = generate(s, g, 2);
+    g.version = g.plan.version;
+    expect(stats(s)).toEqual(before);
+    expect(s.games.filter((g) => g.record)).toHaveLength(0);
+    s.games[0] = recordGame(g, s.roster);
+    const once = stats(s);
+    s.games[0] = recordGame(s.games[0], s.roster);
+    expect(stats(s)).toEqual(once);
+    expect(Object.values(once).reduce((a, b) => a + b.starts, 0)).toBe(7);
+    expect(Object.values(once).reduce((a, b) => a + b.minutes, 0)).toBe(0);
+    s.games[0] = recordGame(g, s.roster, true);
+    expect(Object.values(stats(s)).reduce((a, b) => a + b.minutes, 0)).toBe(
+      315,
+    );
+  });
+  it("only kickoff players get starts, including a keeper starting in the field", () => {
+    const s = setup(10),
+      g = s.games[0];
+    g.plan = generate(s, g, 42);
+    s.games[0] = recordGame(g, s.roster);
+    const h = stats(s);
+    expect(h.p8.gkStarts).toBe(1);
+    expect(h.p2.gkStarts).toBe(0);
+    expect(h.p2.starts).toBe(g.plan.intervals[0].lineup.includes("p2") ? 1 : 0);
+  });
+  it("saved seed reproduces lineups; fresh seed varies them", () => {
+    const s = setup(10),
+      g = s.games[0];
+    expect(generate(s, g, 123).intervals).toEqual(
+      generate(s, g, 123).intervals,
+    );
+    expect(generate(s, g, 124).intervals).not.toEqual(
+      generate(s, g, 123).intervals,
+    );
+  });
+  it("manual locks, eligibility, saved game reload and edits preserve validity", () => {
+    const s = setup(10),
+      g = s.games[0];
+    g.locks = { 1: "p0" };
+    s.roster.find((p) => p.id === "p0")!.positions = ["D"];
+    g.plan = generate(s, g, 1);
+    g.version = g.plan.version;
+    expect(g.plan.intervals[0].lineup[1]).toBe("p0");
+    for (const i of g.plan.intervals)
+      expect([0, 1, 2, -1]).toContain(i.lineup.indexOf("p0"));
+    const loaded = parseBackup(JSON.stringify(s));
+    expect(validate(loaded.games[0].plan!, g.attendance)).toEqual([]);
+    expect(outdated(loaded.games[0], loaded.roster)).toBe(false);
+    g.attendance.push("p10");
+    expect(outdated(g, s.roster)).toBe(true);
+    expect(() => recordGame(g, s.roster)).toThrow(/outdated/);
+    g.plan = generate(s, g, 10);
+    expect(validate(g.plan, g.attendance)).toEqual([]);
+  });
+  it("future drafts start with empty attendance", () => {
+    expect(newGame("2026-11-14").attendance).toEqual([]);
+  });
+  it("flyer is rendered entirely from actual schedule and exact transition data", () => {
+    const s = setup(10),
+      g = s.games[0],
+      p = generate(s, g, 123);
+    const text = flyerText(g, p),
+      html = renderToStaticMarkup(<Flyer game={g} plan={p} />);
+    for (const i of p.intervals) {
+      expect(text).toContain(`${clock(i.from)}–${clock(i.to)}`);
+      for (const id of i.lineup) expect(html).toContain(p.names[id]);
+    }
+    for (const e of transitions(p)) {
+      expect(text).toContain(
+        `${clock(e.clock)} OUT: ${e.out.map((id) => p.names[id]).join(", ") || "None"} | IN: ${e.in.map((id) => p.names[id]).join(", ") || "None"}`,
+      );
+    }
+    expect(html).toContain(`VERSION ${p.version}`);
+    expect(html).toContain(`Seed ${p.seed}`);
+    for (const [id, min] of Object.entries(totals(p).total))
+      expect(text).toContain(`${p.names[id]}: total ${clock(min)}`);
+  });
+  it("flags impossible position constraints instead of inventing eligibility", () => {
+    const s = setup(10);
+    s.roster.forEach((p) => (p.positions = ["F"]));
+    expect(() => generate(s, s.games[0], 1)).toThrow(/eligibility/);
+  });
+  it("history favors players with fewer starts per attendance", () => {
+    const s = setup(10),
+      g = s.games[0];
+    g.plan = generate(s, g, 1);
+    const recorded = recordGame(g, s.roster);
+    s.games = [recorded];
+    const h = stats(s);
+    expect(h[recorded.record!.starters[0]].ratio).toBe(1);
+    expect(h[g.plan.intervals[0].bench[0]].ratio).toBe(0);
+  });
+});

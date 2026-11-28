@@ -555,8 +555,10 @@ function App() {
                     <p className="muted">
                       Automatic: primary volunteers, then Izzy, Mak, and other
                       volunteers. First-half order favors fewer prior GK starts.
-                      Both keepers also receive field time when eligible, with
-                      at least 3 minutes where feasible and a 14-minute target.
+                      Both keepers receive equal field time wherever their
+                      eligible positions allow, with at least 3 minutes each
+                      where feasible and a 14-minute target for each. Any
+                      position exception is shown on the flyer.
                     </p>
                     {g.date === "2026-11-07" && (
                       <div className="info">

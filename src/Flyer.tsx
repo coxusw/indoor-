@@ -21,6 +21,30 @@ function fieldTimeSummary(p: Plan, t: ReturnType<typeof totals>) {
       : "Historical plan: field-player time";
   return `${label}: ${clock(min / 60)}–${clock(max / 60)} (${clock((max - min) / 60)} gap).`;
 }
+function keeperTimeSummary(p: Plan, t: ReturnType<typeof totals>) {
+  const entries = p.keepers.map((id) => ({
+    id,
+    total: Math.round((t.total[id] || 0) * 60),
+    field: Math.round(((t.total[id] || 0) - (t.goal[id] || 0)) * 60),
+    goal: Math.round((t.goal[id] || 0) * 60),
+  }));
+  if (
+    entries[0].field === entries[1].field &&
+    entries[0].total === entries[1].total
+  ) {
+    return `Equal goalkeeper time: ${clock(entries[0].total / 60)} total each (${clock(entries[0].field / 60)} field + ${clock(entries[0].goal / 60)} in goal).`;
+  }
+  const actual = entries
+    .map(
+      (e) =>
+        `${p.names[e.id]}: ${clock(e.total / 60)} total (${clock(e.field / 60)} field + ${clock(e.goal / 60)} in goal)`,
+    )
+    .join("; ");
+  if (p.keeperFieldPolicy === "eligibility-exception") {
+    return `Goalkeeper field-time exception: configured field positions prevent equal field minutes. ${actual}.`;
+  }
+  return `${p.keeperFieldPolicy ? "Goalkeeper field time differs" : "Historical goalkeeper time"}: ${actual}.`;
+}
 export function flyerText(g: Game, p: Plan) {
   const name = (id: string) => p.names[id];
   const t = totals(p);
@@ -42,11 +66,12 @@ export function flyerText(g: Game, p: Plan) {
         `${name(id)}: total ${clock(t.total[id])}; field ${clock(t.total[id] - t.goal[id])}; goal ${clock(t.goal[id])}`,
     ),
     fieldTimeSummary(p, t),
+    keeperTimeSummary(p, t),
     `${transitions(p).length} substitution event${transitions(p).length === 1 ? "" : "s"}, including halftime.`,
     "Non-goalkeeper playing time is balanced as closely as possible, with fewer substitution events.",
-    p.formation === "3-1-2"
-      ? "Both goalkeepers are scheduled for field time as well as their half in goal when field eligibility allows. The field-time reward targets 14:00, with at least 3:00 where feasible."
-      : "Goalkeepers may receive extra field time when it fits the recorded rotation.",
+    p.keeperFieldPolicy
+      ? "Both goalkeepers receive the same field minutes wherever their eligible positions allow, as well as one half each in goal. The shared field-time reward targets 14:00 each, with at least 3:00 where feasible."
+      : "Recorded goalkeeper field minutes are shown above; historical plans retain their original totals.",
     ...p.warnings,
   ].join("\n");
 }
@@ -184,6 +209,9 @@ export default function Flyer({
           {transitions(p).length === 1 ? "" : "s"}, including halftime.
           Goalkeeper field time is shown separately below.
         </p>
+        <p className="bonus">
+          <b>{keeperTimeSummary(p, t)}</b>
+        </p>
         <div className="minutes-grid">
           {Object.keys(t.total).map((id) => (
             <div key={id}>
@@ -198,9 +226,9 @@ export default function Flyer({
         <p className="bonus">
           Non-goalkeeper playing time is balanced as closely as possible, with
           fewer substitution events.{" "}
-          {p.formation === "3-1-2"
-            ? "Both goalkeepers get field time when eligibility allows: at least 3:00 where feasible, with 14:00 as the reward target."
-            : "Goalkeepers may receive extra field time when it fits this recorded rotation."}{" "}
+          {p.keeperFieldPolicy
+            ? "Both goalkeepers receive equal field time wherever eligibility allows: at least 3:00 each where feasible, with 14:00 each as the shared reward target."
+            : "Recorded goalkeeper field minutes retain their historical totals."}{" "}
           Actual field and goalkeeper minutes are shown above.
         </p>
         {p.warnings.map((w) => (

@@ -51,15 +51,18 @@ assert(
     60,
 );
 assert(plan.intervals.length - 1 <= 7);
+const keeperFields = [];
 for (const id of plan.keepers) {
   const field = plan.intervals
     .filter((i) => i.lineup.slice(1).includes(id))
     .reduce((sum, i) => sum + Math.round((i.from - i.to) * 60), 0);
   assert(field >= 180);
+  keeperFields.push(field);
 }
+assert.equal(keeperFields[0], keeperFields[1]);
 assert(
   (await page.locator("#coaching-flyer").innerText()).includes(
-    "Near-even non-goalkeeper time:",
+    "Equal non-goalkeeper time:",
   ),
 );
 await page.screenshot({
@@ -125,8 +128,39 @@ await constrained.screenshot({
   path: "/tmp/touchline-near-even-mobile.png",
   fullPage: true,
 });
+// Screenshot regression: thirteen attending, two primary keepers.
+const thirteen = await open();
+for (let i = 0; i < 15; i++)
+  await thirteen
+    .locator(".attendance input")
+    .nth(i)
+    .setChecked(!["p9", "p10"].includes(`p${i}`));
+await thirteen.locator("input[type=date]").fill("2026-11-28");
+await thirteen
+  .getByRole("button", { name: "Generate game plan", exact: true })
+  .click();
+await thirteen.locator("#coaching-flyer").waitFor();
+const tp = await thirteen.evaluate(
+  () => JSON.parse(localStorage.getItem("touchline-season-v1")).games[0].plan,
+);
+const tm = {};
+for (const i of tp.intervals)
+  for (const id of i.lineup)
+    tm[id] = (tm[id] || 0) + Math.round((i.from - i.to) * 60);
+for (const id of tp.keepers) assert.equal(tm[id], 1890);
+for (const id of Object.keys(tm).filter((id) => !tp.keepers.includes(id)))
+  assert.equal(tm[id], 1260);
+assert(
+  (await thirteen.locator("#coaching-flyer").innerText()).includes(
+    "Equal goalkeeper time: 31:30 total each",
+  ),
+);
+await thirteen.screenshot({
+  path: "/tmp/touchline-equal-keepers-mobile.png",
+  fullPage: true,
+});
 assert.deepEqual(errors, []);
 console.log(
-  "Passed: twelve-player near-even minutes with keeper field shifts; kickoff lock; restricted Phoenix roster generates near-even plan, matching 7v7 flyer and PNG without WASM.",
+  "Passed: equal goalkeeper field/total time, screenshot thirteen-player regression, near-even fallback, valid formation and downloads.",
 );
 await browser.close();

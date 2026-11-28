@@ -137,6 +137,7 @@ export function balancedRotation(
   limited: boolean;
   keeperRestUnavailable?: boolean;
   goalieFieldUnavailable?: string[];
+  keeperFieldPolicy: "equal" | "eligibility-exception";
 } {
   const rand = rng(seed ^ 0x123ab),
     regular = inputPlayers.filter((p) => !keepers.includes(p.id));
@@ -170,6 +171,9 @@ export function balancedRotation(
   const goalieFieldUnavailable = keepers.filter(
     (id, i) => !assignWithKeeper(players, keepers[1 - i], {}, () => 0, id),
   );
+  const keeperFieldPolicy = goalieFieldUnavailable.length
+    ? "eligibility-exception"
+    : "equal";
   const compact = compactRotation(players.length);
   // Flexible-position locks can be satisfied by mapping locked starters onto the
   // starting patterns, instead of making the whole game depend on exact equality.
@@ -182,7 +186,13 @@ export function balancedRotation(
       field: i.field.map((p) => players[p].id),
       gk: keepers[i.keeper],
     }));
+    const keeperSeconds = keepers.map((id) =>
+      shifts
+        .filter((s) => s.field.includes(id))
+        .reduce((sum, s) => sum + s.seconds, 0),
+    );
     if (
+      keeperSeconds[0] === keeperSeconds[1] &&
       keepers.every(
         (id) =>
           goalieFieldUnavailable.includes(id) ||
@@ -197,28 +207,83 @@ export function balancedRotation(
         () => 0,
       )
     )
-      return { intervals: shifts, limited: false, goalieFieldUnavailable };
+      return {
+        intervals: shifts,
+        limited: false,
+        goalieFieldUnavailable,
+        keeperFieldPolicy,
+      };
   }
-  const patterns: Array<{ lengths: number[]; first: number }> = [];
-  if (compact) {
-    const lengths = compact.map((i) => i.seconds);
+  const patterns: Array<{
+    lengths: number[];
+    first: number;
+    field: boolean[];
+  }> = [];
+  const add = (left: number[], lf: boolean[], right: number[], rf: boolean[]) =>
     patterns.push({
-      lengths,
-      first: compact.filter((i) => i.keeper === 0).length,
+      lengths: [...left, ...right],
+      first: left.length,
+      field: [...lf, ...rf],
     });
+  if (restUnavailable || players.length === 7) {
+    for (const count of [1, 2, 3, 4])
+      add(
+        Array(count).fill(half / count),
+        Array(count).fill(true),
+        Array(count).fill(half / count),
+        Array(count).fill(true),
+      );
+  } else {
+    if (compact) {
+      const seconds = [0, 0];
+      compact.forEach((i) => {
+        if (i.field.includes(players.length - 2)) seconds[0] += i.seconds;
+        if (i.field.includes(players.length - 1)) seconds[1] += i.seconds;
+      });
+      if (seconds[0] === seconds[1] && seconds[0] >= 180)
+        patterns.push({
+          lengths: compact.map((i) => i.seconds),
+          first: compact.filter((i) => i.keeper === 0).length,
+          field: compact.map((i) =>
+            i.field.includes(players.length - 1 - i.keeper),
+          ),
+        });
+    }
+    const fieldBudgets = [840];
+    if (compact) {
+      const seconds = compact.reduce(
+        (sum, i) =>
+          sum + (i.field.includes(players.length - 2) ? i.seconds : 0),
+        0,
+      );
+      if (seconds >= 180 && seconds <= 1080 && seconds !== 840)
+        fieldBudgets.push(seconds);
+    }
+    for (const budget of fieldBudgets)
+      for (const [a, b] of [
+        [1, 1],
+        [2, 1],
+        [1, 2],
+        [2, 2],
+        [3, 3],
+      ]) {
+        if (budget / a < 180 || budget / b < 180) continue;
+        add(
+          [...Array(a).fill(budget / a), half - budget],
+          [...Array(a).fill(true), false],
+          [half - budget, ...Array(b).fill(budget / b)],
+          [false, ...Array(b).fill(true)],
+        );
+        // A short kickoff bench spell also supports six locked field starters.
+        if (half - budget >= 360)
+          add(
+            [180, ...Array(a).fill(budget / a), half - budget - 180],
+            [false, ...Array(a).fill(true), false],
+            [half - budget, ...Array(b).fill(budget / b)],
+            [false, ...Array(b).fill(true)],
+          );
+      }
   }
-  for (const [a, b] of [
-    [1, 1],
-    [2, 2],
-    [3, 2],
-    [2, 3],
-    [3, 3],
-    [4, 4],
-  ])
-    patterns.push({
-      first: a,
-      lengths: [...Array(a).fill(half / a), ...Array(b).fill(half / b)],
-    });
   let best: RotationShift[] | undefined,
     bestScore = Infinity;
   const ids = players.map((p) => p.id),
@@ -280,6 +345,14 @@ export function balancedRotation(
     for (let a = 0; a < shifts.length; a++)
       for (let b = a + 1; b < shifts.length; b++) {
         if (a < first !== b < first) continue;
+        // Preserve each keeper's fixed field-time budget while refining durations.
+        if (
+          keepers.some(
+            (id) =>
+              shifts[a].field.includes(id) !== shifts[b].field.includes(id),
+          )
+        )
+          continue;
         const da = shifts[a].seconds,
           db = shifts[b].seconds;
         let low = 180 - da,
@@ -300,44 +373,11 @@ export function balancedRotation(
   }
   for (const pattern of patterns) {
     const { first } = pattern;
-    const required: Array<string | undefined> = Array(pattern.lengths.length);
-    let reserved = true;
-    for (const [keeperIndex, id] of keepers.entries()) {
-      if (goalieFieldUnavailable.includes(id)) continue;
-      const candidates = Array.from(
-        { length: pattern.lengths.length },
-        (_, i) => i,
-      )
-        .filter(
-          (i) =>
-            (keeperIndex === 0 ? i >= first : i < first) &&
-            !(players.length > 7 && !restUnavailable && i === first - 1),
-        )
-        .sort((a, b) => (keeperIndex === 0 ? b - a : a - b));
-      const index = candidates.find((i) =>
-        assignWithKeeper(
-          players.filter(
-            (p) =>
-              !(
-                players.length > 7 &&
-                !restUnavailable &&
-                i === first - 1 &&
-                p.id === keepers[1]
-              ),
-          ),
-          keepers[i < first ? 0 : 1],
-          i === 0 ? game.locks : {},
-          () => 0,
-          id,
-        ),
-      );
-      if (index === undefined) {
-        reserved = false;
-        break;
-      }
-      required[index] = id;
-    }
-    if (!reserved) continue;
+    const required = pattern.field.map((on, i) =>
+      on && !goalieFieldUnavailable.includes(keepers[i < first ? 1 : 0])
+        ? keepers[i < first ? 1 : 0]
+        : undefined,
+    );
     for (let restart = 0; restart < 6; restart++) {
       const shifts: RotationShift[] = [],
         played = Object.fromEntries(ids.map((id) => [id, 0]));
@@ -345,14 +385,9 @@ export function balancedRotation(
       for (let i = 0; i < pattern.lengths.length; i++) {
         const seconds = Math.round(pattern.lengths[i]),
           gk = keepers[i < first ? 0 : 1];
+        const offKeeper = keepers[i < first ? 1 : 0];
         const pool = players.filter(
-          (p) =>
-            !(
-              players.length > 7 &&
-              !restUnavailable &&
-              i === first - 1 &&
-              p.id === keepers[1]
-            ),
+          (p) => p.id !== offKeeper || required[i] === offKeeper,
         );
         const noise = Object.fromEntries(ids.map((id) => [id, rand() * 0.3]));
         const previous = shifts.at(-1)?.lineup;
@@ -391,6 +426,7 @@ export function balancedRotation(
           id = ids[Math.floor(rand() * ids.length)];
         if (
           id === s.gk ||
+          (keepers.includes(id) && required[i] !== id) ||
           (players.length > 7 &&
             !restUnavailable &&
             i === first - 1 &&
@@ -454,5 +490,6 @@ export function balancedRotation(
     limited: false,
     keeperRestUnavailable: !!restUnavailable,
     goalieFieldUnavailable,
+    keeperFieldPolicy,
   };
 }

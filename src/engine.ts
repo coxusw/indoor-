@@ -20,6 +20,7 @@ export interface Interval {
   bench: string[];
 }
 export interface Plan {
+  keeperFieldPolicy?: "equal" | "eligibility-exception";
   formation?: Formation;
   goalieFieldUnavailable?: string[];
   policy?: "equal-time-v2" | "near-even-v3";
@@ -157,7 +158,7 @@ export function stats(state: State) {
 export function signature(g: Game, roster: Player[]) {
   return JSON.stringify([
     GAME_MINUTES,
-    "3-1-2-gk-field-v4",
+    "3-1-2-equal-keepers-v5",
     g.date,
     g.attendance.slice().sort(),
     g.keepers,
@@ -378,6 +379,7 @@ export function generate(state: State, g: Game, seed: number): Plan {
     policy: "near-even-v3",
     formation: "3-1-2",
     goalieFieldUnavailable: optimized.goalieFieldUnavailable,
+    keeperFieldPolicy: optimized.keeperFieldPolicy,
     version: g.version + 1,
     signature: signature(g, state.roster),
     keepers,
@@ -475,6 +477,15 @@ export function validate(p: Plan, attendance: string[]) {
           "Each goalkeeper must receive at least three field minutes.",
         );
     }
+  if (p.keeperFieldPolicy === "equal") {
+    const field = p.keepers.map((id) =>
+      Math.round(((t.total[id] || 0) - (t.goal[id] || 0)) * 60),
+    );
+    if (field[0] !== field[1])
+      errors.push(
+        "Both goalkeepers must receive equal field time and total playing time.",
+      );
+  }
   if (p.policy === "equal-time-v2") {
     const field = attendance
       .filter((id) => !p.keepers.includes(id))

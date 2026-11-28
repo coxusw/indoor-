@@ -1,4 +1,4 @@
-// Compact, name-independent near-even constructions with field time for both keepers. Times are whole seconds.
+// Compact, name-independent near-even constructions with equal field time for both keepers. Times are whole seconds.
 // Player indices 0..n-3 are field players; n-2/n-1 are the two keepers.
 // General position restrictions / kickoff locks are handled by the optimizer.
 export function compactRotation(n: number) {
@@ -20,26 +20,27 @@ export function compactRotation(n: number) {
       ];
       break;
     case 8:
-      minutes = [6.0, 6.0, 9.0, 5.5, 5.0, 5.0, 5.5];
+      minutes = [6.0, 6.0, 6.0, 3.0, 3.0, 6.0, 6.0, 6.0];
       fields = [
-        [0, 1, 2, 3, 4, 7],
-        [0, 1, 2, 3, 5, 7],
+        [1, 2, 3, 4, 5, 7],
+        [0, 2, 3, 4, 5, 7],
+        [0, 1, 3, 4, 5, 7],
+        [0, 1, 2, 3, 4, 5],
         [0, 1, 2, 3, 4, 5],
         [0, 1, 2, 4, 5, 6],
-        [0, 1, 3, 4, 5, 6],
-        [0, 2, 3, 4, 5, 6],
-        [1, 2, 3, 4, 5, 6],
+        [0, 1, 2, 3, 5, 6],
+        [0, 1, 2, 3, 4, 6],
       ];
       break;
     case 9:
-      minutes = [9, 6, 6, 3, 9, 9];
+      minutes = [8.4, 8.4, 4.2, 4.2, 8.4, 8.4];
       fields = [
-        [...except(0, 1), g1],
-        except(5),
-        except(6),
-        [...except(5, 6), g0],
-        except(2),
-        [...except(3, 4), g0],
+        [2, 3, 4, 5, 6, 8],
+        [0, 1, 3, 4, 5, 6],
+        [0, 1, 2, 4, 5, 6],
+        [0, 1, 2, 4, 5, 6],
+        [0, 1, 2, 3, 5, 6],
+        [0, 1, 2, 3, 4, 7],
       ];
       break;
     case 10:
@@ -62,35 +63,34 @@ export function compactRotation(n: number) {
       ];
       break;
     case 12:
-      minutes = [14.0, 7.0, 9.0, 4.0, 5.0, 3.0];
+      minutes = [6, 6, 9, 9, 6, 6];
       fields = [
         [0, 1, 2, 3, 4, 11],
-        [0, 5, 6, 7, 8, 9],
-        [1, 5, 6, 7, 8, 9],
-        [2, 3, 4, 5, 6, 7],
-        [2, 3, 4, 8, 9, 10],
-        [0, 5, 6, 7, 8, 9],
+        [0, 1, 2, 3, 5, 6],
+        [4, 5, 6, 7, 8, 9],
+        [4, 5, 6, 7, 8, 9],
+        [0, 1, 2, 3, 7, 8],
+        [0, 1, 2, 3, 9, 10],
       ];
       break;
     case 13:
-      minutes = [7, 14, 7, 14];
+      minutes = [10.5, 10.5, 10.5, 10.5];
       fields = [
-        [0, 1, 2, 3, 4, g1],
-        [0, 1, 2, 5, 6, 7],
-        range(5, 11),
-        [3, 4, 8, 9, 10, g0],
+        [0, 1, 2, 3, 4, 12],
+        [0, 1, 5, 6, 7, 8],
+        [2, 3, 5, 6, 9, 10],
+        [4, 7, 8, 9, 10, 11],
       ];
       break;
     case 14:
-      minutes = [9.0, 3.0, 3.0, 6.0, 7.0, 4.0, 10.0];
+      minutes = [6, 12, 3, 3, 12, 6];
       fields = [
-        [0, 1, 2, 3, 4, 13],
-        [5, 6, 7, 8, 9, 13],
-        [0, 5, 6, 10, 11, 13],
-        [5, 7, 8, 9, 10, 11],
-        [0, 5, 7, 8, 10, 11],
-        [6, 7, 8, 10, 11, 12],
-        [1, 2, 3, 4, 6, 9],
+        [0, 1, 2, 10, 11, g1],
+        [3, 4, 5, 6, 7, g1],
+        [6, 7, 8, 9, 10, 11],
+        [6, 7, 8, 9, 10, 11],
+        [0, 1, 2, 8, 9, g0],
+        [3, 4, 5, 10, 11, g0],
       ];
       break;
     case 15:

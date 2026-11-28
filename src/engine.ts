@@ -1,6 +1,7 @@
+import { equalRotation } from "./optimizer";
+export { initializeScheduler } from "./optimizer";
 export const GAME_MINUTES = 42;
 export const HALF_MINUTES = GAME_MINUTES / 2;
-export const SHIFT_MINUTES = GAME_MINUTES / 6;
 export type Position = "D" | "M" | "F";
 export type Role = "GK" | Position;
 export interface Player {
@@ -18,6 +19,7 @@ export interface Interval {
   bench: string[];
 }
 export interface Plan {
+  policy?: "equal-time-v2";
   durationMinutes?: 42 | 45; // Missing on legacy 45-minute plans.
   seed: number;
   version: number;
@@ -144,6 +146,7 @@ export function stats(state: State) {
 export function signature(g: Game, roster: Player[]) {
   return JSON.stringify([
     GAME_MINUTES,
+    "equal-time-v2",
     g.date,
     g.attendance.slice().sort(),
     g.keepers,
@@ -173,8 +176,12 @@ export function totals(plan: Plan) {
       total[id] ??= 0;
       goal[id] ??= 0;
     }
-    for (const id of i.lineup) total[id] += i.from - i.to;
-    goal[i.lineup[0]] += i.from - i.to;
+    for (const id of i.lineup) total[id] += Math.round((i.from - i.to) * 60);
+    goal[i.lineup[0]] += Math.round((i.from - i.to) * 60);
+  }
+  for (const id of Object.keys(total)) {
+    total[id] /= 60;
+    goal[id] /= 60;
   }
   return { total, goal };
 }
@@ -302,146 +309,47 @@ export function generate(state: State, g: Game, seed: number): Plan {
     );
   const n = attending.length,
     keepers = chosen as [string, string];
-  const patterns =
-    n === 7
-      ? [[3, 3]]
-      : [
-          [2, 1, 1, 2],
-          [2, 1, 2, 1],
-          [2, 1, 1, 1, 1],
-          [1, 1, 1, 1, 1, 1],
-        ];
-  let best: Interval[] | null = null,
-    bestScore = Infinity;
-  const startingNoise = Object.fromEntries(
-    attending.map((p) => [p.id, rand()]),
+  const startingCosts = Object.fromEntries(
+    attending.map((p) => [
+      p.id,
+      (history[p.id]?.ratio || 0) * 0.02 - rand() * 0.01,
+    ]),
   );
-  for (const lengths of patterns) {
-    const froms: number[] = [];
-    let t = GAME_MINUTES;
-    for (const l of lengths) {
-      froms.push(t);
-      t -= l * SHIFT_MINUTES;
-    }
-    const pre = froms.findIndex(
-      (f, i) => f - lengths[i] * SHIFT_MINUTES === HALF_MINUTES,
+  const optimized = equalRotation(attending, keepers, g, seed, startingCosts);
+  let remaining = GAME_MINUTES * 60;
+  const best: Interval[] = [];
+  for (const shift of optimized.intervals) {
+    const lineup = match(
+      attending.filter((p) => shift.field.includes(p.id)),
+      shift.gk,
+      rand,
+      best.length === 0 ? g.locks : {},
+      best.at(-1)?.lineup,
     );
-    const valid = (line: string[], i: number) =>
-      new Set(line).size === 7 &&
-      line[0] === keepers[froms[i] > HALF_MINUTES ? 0 : 1] &&
-      !(n > 7 && i === pre && line.includes(keepers[1])) &&
-      line.every(
-        (id, r) =>
-          r === 0 ||
-          attending
-            .find((p) => p.id === id)!
-            .positions.includes(roles[r] as Position),
-      ) &&
-      (i !== 0 ||
-        Object.entries(g.locks).every(
-          ([r, id]) => !id || line[Number(r)] === id,
-        ));
-    let lines: string[][] = [];
-    for (let i = 0; i < lengths.length; i++) {
-      const pool = attending.filter(
-        (p) => !(n > 7 && i === pre && p.id === keepers[1]),
+    if (!lineup)
+      throw Error(
+        "Position eligibility or kickoff locks cannot fill the formation. Broaden eligible positions or release a lock.",
       );
-      const line = match(
-        pool,
-        keepers[froms[i] > HALF_MINUTES ? 0 : 1],
-        rand,
-        i === 0 ? g.locks : {},
-        lines[i - 1],
-      );
-      if (!line) {
-        lines = [];
-        break;
-      }
-      lines.push(line);
-    }
-    if (!lines.length) continue;
-    const targetGK = n === 7 ? 3 : 2;
-    const targetOther = (36 - 2 * targetGK) / (n - 2);
-    function cost(ls: string[][]) {
-      const field: Record<string, number> = {},
-        bench: Record<string, number> = {};
-      let score = 0;
-      for (const p of attending) {
-        field[p.id] = 0;
-        bench[p.id] = 0;
-      }
-      for (let i = 0; i < ls.length; i++) {
-        const line = ls[i],
-          len = lengths[i];
-        for (const p of attending) {
-          if (line.includes(p.id)) {
-            if (line[0] !== p.id) field[p.id] += len;
-            bench[p.id] = 0;
-          } else {
-            bench[p.id] += len;
-            score += Math.max(0, bench[p.id] - 2) ** 2 * 4;
-          }
-        }
-        if (i > 0) {
-          const prev = ls[i - 1];
-          score += line.filter((id) => !prev.includes(id)).length * 0.4;
-          score +=
-            line.filter((id, r) => prev.includes(id) && prev[r] !== id && r > 0)
-              .length * 0.15;
-          if (line.some((id, r) => prev[r] !== id)) score += 1;
-        }
-      }
-      for (const p of attending) {
-        const target = keepers.includes(p.id) ? targetGK : targetOther;
-        score += (field[p.id] - target) ** 2 * 30;
-        if (field[p.id] === 0 && n > 7) score += 60;
-      }
-      for (const [r, id] of ls[0].entries()) {
-        score += (history[id]?.ratio || 0) * 1.5 - startingNoise[id] * 1.1;
-        if (r > 0)
-          score +=
-            ((history[id]?.positions[roles[r] as Position] || 0) /
-              Math.max(1, history[id]?.attended || 0)) *
-            0.1;
-      }
-      return score;
-    }
-    let score = cost(lines);
-    for (let step = 0; step < 22000; step++) {
-      const i = Math.floor(rand() * lines.length),
-        r = 1 + Math.floor(rand() * 6),
-        pool = attending.filter((p) => p.id !== lines[i][0]),
-        id = pool[Math.floor(rand() * pool.length)].id;
-      const next = lines.map((l) => [...l]);
-      const old = next[i][r],
-        other = next[i].indexOf(id);
-      next[i][r] = id;
-      if (other > 0) next[i][other] = old;
-      if (!valid(next[i], i)) continue;
-      const c = cost(next),
-        temp = Math.max(0.04, 4 * (1 - step / 22000));
-      if (c < score || rand() < Math.exp((score - c) / temp)) {
-        lines = next;
-        score = c;
-      }
-      if (score < bestScore) {
-        bestScore = score;
-        best = lines.map((line, k) => ({
-          from: froms[k],
-          to: froms[k] - lengths[k] * SHIFT_MINUTES,
-          lineup: [...line],
-          bench: attending.filter((p) => !line.includes(p.id)).map((p) => p.id),
-        }));
-      }
-    }
+    const next: Interval = {
+      from: remaining / 60,
+      to: (remaining - shift.seconds) / 60,
+      lineup,
+      bench: attending.filter((p) => !lineup.includes(p.id)).map((p) => p.id),
+    };
+    const previous = best.at(-1);
+    if (previous && previous.lineup.every((id, r) => id === lineup[r]))
+      previous.to = next.to;
+    else best.push(next);
+    remaining -= shift.seconds;
   }
-  if (!best)
+  if (!best.length)
     throw Error(
-      "Position eligibility and starter locks cannot fill the formation. Broaden eligible positions or release a lock.",
+      "An equal-time plan could not be found with this position eligibility and starter locks. Broaden eligible positions or release a lock, then regenerate.",
     );
   const plan: Plan = {
     seed,
     durationMinutes: GAME_MINUTES,
+    policy: "equal-time-v2",
     version: g.version + 1,
     signature: signature(g, state.roster),
     keepers,
@@ -460,15 +368,18 @@ export function generate(state: State, g: Game, seed: number): Plan {
     keepers.some((id) => tt.total[id] - tt.goal[id] < GAME_MINUTES / 3)
   )
     plan.warnings.push(
-      "Attendance or position constraints limit the 14-minute goalkeeper field-time reward. Review the totals below.",
+      "Equal minutes and fewer substitution events can reduce the goalkeeper field-time bonus. Review the totals below.",
     );
   const field = attending
     .filter((p) => !keepers.includes(p.id))
-    .map((p) => tt.total[p.id]);
-  if (Math.max(...field) - Math.min(...field) > SHIFT_MINUTES)
-    plan.warnings.push(
-      "The designated substitution times and position constraints produce unequal field minutes. Review the totals before kickoff.",
+    .map((p) => Math.round(tt.total[p.id] * 60));
+  if (Math.max(...field) - Math.min(...field) > 0)
+    throw Error(
+      "The equal-minute schedule could not be completed. Please regenerate or release restrictive position locks.",
     );
+  plan.warnings.push(
+    "Non-goalkeepers receive exactly equal playing time. Substitution times may vary to keep minutes equal with as few events as practical.",
+  );
   const errors = validate(plan, g.attendance);
   if (errors.length) throw Error(errors.join(" "));
   return plan;
@@ -498,7 +409,10 @@ export function validate(p: Plan, attendance: string[]) {
   }
   if (clock !== 0) errors.push("Timeline must end at zero.");
   const t = totals(p);
-  if (Object.values(t.total).reduce((a, b) => a + b, 0) !== duration * 7)
+  if (
+    Object.values(t.total).reduce((a, b) => a + Math.round(b * 60), 0) !==
+    duration * 7 * 60
+  )
     errors.push(`Minutes must total ${duration * 7}.`);
   if (
     p.keepers[0] === p.keepers[1] ||
@@ -510,6 +424,13 @@ export function validate(p: Plan, attendance: string[]) {
     !p.intervals.find((i) => i.to === half)?.bench.includes(p.keepers[1])
   )
     errors.push("Incoming keeper must rest before halftime.");
+  if (p.policy === "equal-time-v2") {
+    const field = attendance
+      .filter((id) => !p.keepers.includes(id))
+      .map((id) => Math.round((t.total[id] || 0) * 60));
+    if (new Set(field).size !== 1)
+      errors.push("Non-goalkeeper playing minutes must be equal.");
+  }
   return errors;
 }
 export function recordGame(g: Game, roster: Player[], completed = false): Game {
@@ -534,7 +455,8 @@ export function recordGame(g: Game, roster: Player[], completed = false): Game {
   };
 }
 export function clock(m: number) {
-  return `${Math.floor(m)}:${m % 1 ? "30" : "00"}`;
+  const seconds = Math.round(m * 60);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 export function planDuration(p: Plan) {

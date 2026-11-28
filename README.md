@@ -33,10 +33,10 @@ New games always start with **empty attendance**. Each game saves independently 
 - Countdown clock 42:00 → 0:00; halftime at 21:00. Two different willing selected keepers each play exactly 21:00 in goal. With seven present, both stay on the pitch all game; the app warns that resting the incoming goalkeeper is impossible.
 - With a bench, the second-half keeper must be benched immediately before halftime. This is a hard constraint, not a soft preference. Lineup changes always preserve seven players.
 - Goalkeeper selection prefers available primary volunteers Emerson and Maddie, followed by Izzy, Mak and other volunteers. Automatic order uses a seeded random draw weighted toward fewer prior first-half GK starts. For **November 7, 2026 only**, automatic selection puts Maddie first and Izzy second when available and willing; manual selections take precedence.
-- The optimizer searches designated times 28:00, 21:00, 14:00 and 7:00, with fewer events when practical and 35:00 as an additional candidate when it improves the constrained plan. Seven-player games change only at halftime.
-- Field minutes are balanced around a target while aiming for 14 additional field minutes per keeper, preserving positions and reducing substitutions, short shifts and long bench stretches. The ten-player acceptance roster achieves **35:00 each keeper and 28:00 each other player**.
+- Non-goalkeeper minutes are now **exactly equal to the second**, rather than rounded to seven-minute shifts. The scheduler uses compact, name-independent rotation constructions for flexible rosters of 7–15 players. It preserves eligible positions and starter locks; a local WebAssembly optimizer handles custom restrictions. Substitution clocks may include seconds, e.g. 33:36 or 25:12. Seven-player games change only at halftime.
+- Priorities after game validity: equal non-goalkeeper minutes, fewer substitution events, goalkeeper field-time rewards where compatible, fewer individual swaps and preserved positions. Goalkeeper bonuses are optional and may be reduced to avoid extra events. The ten-player rotation retains **35:00 each keeper and 28:00 each other player**. With twelve players, a compact four-event plan gives each of the ten non-goalkeepers **25:12** and each keeper her 21-minute half in goal.
 - Kickoff starter scoring favors a lower starts/actual-attendance ratio, with seeded randomness among comparable players and a smaller position-history term. First-half GK history is tracked separately from second-half field starts. Generating is isolated from recording.
-- This is a deterministic heuristic search, not a mathematical proof of a globally optimal schedule. Fixed substitution times, position restrictions and locks can limit exact equalization. Totals and warnings remain visible for coach review. Every result goes through independent structural validation before use.
+- Standard compact rotations are deterministic and independently validated. Custom restrictions use a bounded mixed-integer search over the number of intervals, then improve goalkeeper rewards without discarding a shorter feasible plan. It is not a proof of a global minimum under every custom restriction. If equal time cannot be scheduled with the eligibility and locks, the engine asks for changes rather than silently returning unequal field-player minutes.
 
 The seed and all structured intervals are saved, along with version, timestamp and player-name snapshots. The same state and seed reproduce the same intervals; regeneration creates a fresh seed. A recorded plan is preserved separately from later draft variations.
 
@@ -86,7 +86,9 @@ node tests/smoke.mjs
 ## Main files
 
 - `src/engine.ts`: typed game model, seeded optimizer, independent validator, minutes, transitions, recording and computed statistics.
-- `src/worker.ts`: background schedule generation.
+- `src/worker.ts`: reusable background schedule generation.
+- `src/rotations.ts`: compact, name-independent exact-time constructions for 7–15 attending.
+- `src/optimizer.ts`: on-device position/lock constraint solving, with a lazily loaded HiGHS WebAssembly asset. No roster data leaves the browser.
 - `src/main.tsx`: mobile planner, saved games, roster, season dashboard and actual-results editor.
 - `src/Flyer.tsx`: programmatic coaching flyer and text export.
 - `src/storage.ts`: persisted-state loading and backup validation.
@@ -95,3 +97,5 @@ node tests/smoke.mjs
 - `.github/workflows/pages.yml`: test/build/deploy pipeline.
 
 Game duration correction: new plans use 42 minutes (21-minute halves). Existing 45-minute drafts are marked outdated and must be regenerated. Recorded results and historical flyers retain their original duration and minutes; old JSON backups remain compatible. The ten-player target is now 35:00 per goalkeeper (21:00 goal + 14:00 field) and 28:00 for each other player, totaling 294 player-minutes.
+
+Equal-time update: existing drafts from earlier scheduling rules are marked outdated. Regenerate them; committed results and recorded-plan snapshots remain intact. The flyer now highlights equal non-goalkeeper time and the number of substitution events. `node tests/fairness.mjs` verifies the twelve-player screenshot case and browser loading of the custom-position optimizer.

@@ -26,7 +26,7 @@ export function flyerText(g: Game, p: Plan) {
       (id) =>
         `${name(id)}: total ${clock(t.total[id])}; field ${clock(t.total[id] - t.goal[id])}; goal ${clock(t.goal[id])}`,
     ),
-    `Goalkeeper volunteers receive extra field time, ideally ${planDuration(p) / 3} minutes, as a reward. Other field minutes are balanced as practical.`,
+    "Goalkeepers may receive extra field time when it fits the compact rotation. Equal non-goalkeeper minutes and fewer substitution events take priority.",
     ...p.warnings,
   ].join("\n");
 }
@@ -39,6 +39,11 @@ export default function Flyer({
 }) {
   const name = (id: string) => p.names[id],
     t = totals(p);
+  const fieldPlayers = Object.keys(t.total).filter(
+    (id) => !p.keepers.includes(id),
+  );
+  const equalField =
+    new Set(fieldPlayers.map((id) => Math.round(t.total[id] * 60))).size === 1;
   return (
     <article
       className={
@@ -153,6 +158,16 @@ export default function Flyer({
       </section>
       <section>
         <div className="section-label">MINUTES / EVERY PLAYER COUNTS</div>
+        <p className="bonus">
+          <b>
+            {equalField
+              ? `Equal non-goalkeeper time: ${clock(t.total[fieldPlayers[0]])} each.`
+              : "Historical plan: field-player minutes vary."}
+          </b>{" "}
+          {transitions(p).length} substitution event
+          {transitions(p).length === 1 ? "" : "s"}, including halftime.
+          Goalkeeper field time is shown separately below.
+        </p>
         <div className="minutes-grid">
           {Object.keys(t.total).map((id) => (
             <div key={id}>
@@ -165,9 +180,9 @@ export default function Flyer({
           ))}
         </div>
         <p className="bonus">
-          Goalkeeper bonus: volunteers receive additional field time, ideally{" "}
-          {clock(planDuration(p) / 3)} each. Their total minutes may be higher.
-          All intervals keep seven on the field.
+          Goalkeepers may receive extra field time when it fits the compact
+          rotation. Equal non-goalkeeper minutes and fewer substitution events
+          take priority. Actual field and goalkeeper minutes are shown above.
         </p>
         {p.warnings.map((w) => (
           <p className="warning" key={w}>

@@ -1,6 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { beforeAll, describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  initializeScheduler,
   initialState,
   initialRoster,
   generate,
@@ -17,6 +18,9 @@ import {
 } from "./engine";
 import Flyer, { flyerText } from "./Flyer";
 import { parseBackup } from "./storage";
+beforeAll(async () => {
+  await initializeScheduler();
+});
 function setup(n = 10) {
   const s = initialState();
   s.games[0].attendance = [
@@ -46,7 +50,14 @@ describe("Scheduling invariants", () => {
           expect(i.lineup.every((id) => g.attendance.includes(id))).toBe(true);
         }
         const t = totals(p);
-        expect(Object.values(t.total).reduce((a, b) => a + b, 0)).toBe(294);
+        const fieldMinutes = g.attendance
+          .filter((id) => !p.keepers.includes(id))
+          .map((id) => Math.round(t.total[id] * 60));
+        expect(new Set(fieldMinutes).size).toBe(1);
+        expect(Object.values(t.total).reduce((a, b) => a + b, 0)).toBeCloseTo(
+          294,
+          8,
+        );
         expect(t.goal.p8).toBe(21);
         expect(t.goal.p2).toBe(21);
         if (n > 7)
@@ -205,22 +216,20 @@ describe("42-minute duration correction", () => {
       g = s.games[0],
       p = generate(s, g, 42);
     expect(p.durationMinutes).toBe(42);
-    expect(
-      p.intervals.every((i) => [42, 35, 28, 21, 14, 7].includes(i.from)),
-    ).toBe(true);
+    expect(p.intervals.every((i) => i.from <= 42 && i.to >= 0)).toBe(true);
     const html = renderToStaticMarkup(<Flyer game={g} plan={p} />);
     expect(html).toContain("42:00 / STARTING SEVEN");
     expect(html).toContain("21:00 halftime");
     expect(html).not.toContain("45:00");
     expect(flyerText(g, p)).toContain("42:00–");
-    expect(flyerText(g, p)).toContain("ideally 14 minutes");
+    expect(flyerText(g, p)).toContain("Equal non-goalkeeper minutes");
   });
   it("loads legacy backups and preserves history while invalidating old drafts", () => {
     const s = initialState(),
       g = s.games[0];
     const legacy = generate(s, g, 42);
     delete legacy.durationMinutes;
-    legacy.signature = JSON.stringify(JSON.parse(legacy.signature).slice(1));
+    legacy.signature = JSON.stringify(JSON.parse(legacy.signature).slice(2));
     legacy.intervals = legacy.intervals.map((i) => ({
       ...i,
       from: (i.from * 15) / 14,
@@ -264,4 +273,50 @@ describe("42-minute duration correction", () => {
       parseBackup(JSON.stringify(saved)).games[0].plan?.durationMinutes,
     ).toBe(42);
   });
+});
+
+it("twelve-player screenshot regression: equal field players with at most four substitution events", () => {
+  const s = initialState(),
+    g = s.games[0];
+  g.date = "2026-11-28";
+  g.attendance = [
+    "p0",
+    "p1",
+    "p2",
+    "p3",
+    "p4",
+    "p6",
+    "p7",
+    "p8",
+    "p11",
+    "p12",
+    "p13",
+    "p14",
+  ];
+  const p = generate(s, g, 42),
+    t = totals(p);
+  expect(p.keepers.slice().sort()).toEqual(["p11", "p8"]);
+  expect(
+    new Set(
+      g.attendance
+        .filter((id) => !p.keepers.includes(id))
+        .map((id) => Math.round(t.total[id] * 60)),
+    ).size,
+  ).toBe(1);
+  expect(transitions(p).length).toBeLessThanOrEqual(4);
+  expect(renderToStaticMarkup(<Flyer game={g} plan={p} />)).toContain(
+    "Equal non-goalkeeper time:",
+  );
+  expect(validate(p, g.attendance)).toEqual([]);
+});
+it("prints exact seconds and never rounds a custom substitution to thirty seconds", () => {
+  expect(clock(22.4)).toBe("22:24");
+  expect(clock(33.6)).toBe("33:36");
+  expect(clock(25.2)).toBe("25:12");
+});
+it("uses just halftime for fourteen attending when no extra goalkeeper field shifts are needed", () => {
+  const s = setup(14),
+    g = s.games[0],
+    p = generate(s, g, 42);
+  expect(transitions(p)).toHaveLength(1);
 });

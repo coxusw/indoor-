@@ -73,6 +73,8 @@ function App() {
     [menu, setMenu] = useState(false),
     [recordedView, setRecordedView] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
+  const workerRef = useRef<Worker | null>(null);
+  useEffect(() => () => workerRef.current?.terminate(), []);
   useEffect(() => {
     if (state)
       try {
@@ -145,9 +147,10 @@ function App() {
   const generatePlan = () => {
     setBusy(true);
     setMessage("");
-    const worker = new Worker(new URL("./worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker =
+      workerRef.current ??
+      new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    workerRef.current = worker;
     worker.onmessage = ({ data }) => {
       if (data.error) setMessage(data.error);
       else {
@@ -169,7 +172,6 @@ function App() {
         );
       }
       setBusy(false);
-      worker.terminate();
     };
     worker.onerror = () => {
       setMessage(
@@ -177,6 +179,7 @@ function App() {
       );
       setBusy(false);
       worker.terminate();
+      workerRef.current = null;
     };
     worker.postMessage({
       state,
@@ -524,7 +527,7 @@ function App() {
                       </p>
                       <p>
                         <Check size={16} />
-                        Balanced minutes + fair starting opportunities
+                        Equal non-goalkeeper minutes + fewer substitutions
                       </p>
                     </div>
                     <button
@@ -773,16 +776,18 @@ function App() {
                 <div className="card">
                   <span>COMPLETED MINUTES</span>
                   <strong>
-                    {state.games.reduce(
-                      (sum, x) =>
-                        sum +
-                        (x.record?.completed
-                          ? Object.values(x.record.minutes).reduce(
-                              (a, b) => a + b,
-                              0,
-                            )
-                          : 0),
-                      0,
+                    {Math.round(
+                      state.games.reduce(
+                        (sum, x) =>
+                          sum +
+                          (x.record?.completed
+                            ? Object.values(x.record.minutes).reduce(
+                                (a, b) => a + b,
+                                0,
+                              )
+                            : 0),
+                        0,
+                      ),
                     )}
                   </strong>
                 </div>
@@ -1205,10 +1210,16 @@ function HistoryEditor({
         );
       if (
         record.completed &&
-        (Object.values(record.minutes).reduce((a, b) => a + b, 0) !==
-          duration * 7 ||
-          Object.values(record.gkMinutes).reduce((a, b) => a + b, 0) !==
-            duration)
+        (Object.values(record.minutes).reduce(
+          (a, b) => a + Math.round(b * 60),
+          0,
+        ) !==
+          duration * 7 * 60 ||
+          Object.values(record.gkMinutes).reduce(
+            (a, b) => a + Math.round(b * 60),
+            0,
+          ) !==
+            duration * 60)
       )
         throw Error(
           `Completed totals must equal ${duration * 7} playing minutes and ${duration} goalkeeper minutes.`,
@@ -1280,8 +1291,8 @@ function HistoryEditor({
             Game completed — include minutes in season totals
           </label>
           <p className="muted">
-            Game length: {duration} minutes. Enter minutes as decimal numbers
-            (e.g. 10:30 = 10.5).
+            Game length: {duration} minutes. Enter decimal minutes (e.g. 25:12 =
+            25.2).
           </p>
           <div className="table-scroll">
             <table>
@@ -1354,7 +1365,7 @@ function HistoryEditor({
                         disabled={!record.attendance.includes(p.id)}
                         min="0"
                         max={duration}
-                        step="0.5"
+                        step={1 / 60}
                         value={record.minutes[p.id] || 0}
                         onChange={(e) =>
                           setRecord({
@@ -1374,7 +1385,7 @@ function HistoryEditor({
                         disabled={!record.attendance.includes(p.id)}
                         min="0"
                         max={duration}
-                        step="0.5"
+                        step={1 / 60}
                         value={record.gkMinutes[p.id] || 0}
                         onChange={(e) =>
                           setRecord({
@@ -1395,11 +1406,15 @@ function HistoryEditor({
           <p className="muted">
             {record.attendance.length} attended · {record.starters.length}{" "}
             kickoff starters ·{" "}
-            {Object.values(record.minutes).reduce((a, b) => a + b, 0)} /{" "}
-            {duration * 7}
+            {Math.round(
+              Object.values(record.minutes).reduce((a, b) => a + b, 0) * 60,
+            ) / 60}{" "}
+            / {duration * 7}
             minutes ·{" "}
-            {Object.values(record.gkMinutes).reduce((a, b) => a + b, 0)} /{" "}
-            {duration} GK minutes
+            {Math.round(
+              Object.values(record.gkMinutes).reduce((a, b) => a + b, 0) * 60,
+            ) / 60}{" "}
+            / {duration} GK minutes
           </p>
           <div className="button-row">
             <button className="primary" onClick={save}>

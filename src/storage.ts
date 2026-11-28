@@ -39,6 +39,34 @@ export function parseBackup(text: string): State {
     )
       throw Error("Invalid game in backup.");
     games.add(g.id);
+    if (g.formation === undefined || g.formation === "2-1-3") {
+      const remap: Record<string, number> = {
+        "0": 0,
+        "1": 1,
+        "2": 2,
+        "3": 4,
+        "4": 5,
+        "5": 6,
+      };
+      if (Object.values(g.locks).some(Boolean)) {
+        g.locks = Object.fromEntries(
+          Object.entries(g.locks)
+            .filter(([r, id]) => !!id && remap[r] !== undefined)
+            .map(([r, id]) => [remap[r], id]),
+        );
+        g.lockMigrationWarning =
+          "Kickoff locks were updated for the 3-defender, 1-midfielder, 2-forward formation. Any former third-forward lock was cleared. Review the current kickoff locks.";
+      }
+      g.formation = "3-1-2";
+    }
+    for (const formation of [
+      g.formation,
+      g.plan?.formation,
+      g.record?.formation,
+      g.finalized?.plan?.formation,
+    ])
+      if (formation !== undefined && !["3-1-2", "2-1-3"].includes(formation))
+        throw Error("Invalid saved formation.");
     if (
       g.record?.durationMinutes !== undefined &&
       ![42, 45].includes(g.record.durationMinutes)

@@ -13,6 +13,7 @@ import {
   outdated,
   newGame,
   roles,
+  planRoles,
   clock,
   type State,
 } from "./engine";
@@ -46,14 +47,20 @@ describe("Scheduling invariants", () => {
         for (const i of p.intervals) {
           expect(i.lineup).toHaveLength(7);
           expect(new Set(i.lineup).size).toBe(7);
-          expect(roles).toEqual(["GK", "D", "D", "M", "F", "F", "F"]);
+          expect(roles).toEqual(["GK", "D", "D", "D", "M", "F", "F"]);
+          expect(planRoles(p)).toEqual(roles);
+          expect(p.formation).toBe("3-1-2");
           expect(i.lineup.every((id) => g.attendance.includes(id))).toBe(true);
         }
         const t = totals(p);
         const fieldMinutes = g.attendance
           .filter((id) => !p.keepers.includes(id))
           .map((id) => Math.round(t.total[id] * 60));
-        expect(new Set(fieldMinutes).size).toBe(1);
+        expect(fieldMinutes.every((seconds) => seconds > 0)).toBe(true);
+        for (const id of p.keepers) {
+          expect(t.total[id] - t.goal[id]).toBeGreaterThanOrEqual(3);
+          if (n === 7) expect(t.total[id] - t.goal[id]).toBe(21);
+        }
         expect(Object.values(t.total).reduce((a, b) => a + b, 0)).toBeCloseTo(
           294,
           8,
@@ -121,7 +128,17 @@ describe("Scheduling invariants", () => {
     expect(stats(s)).toEqual(before);
     expect(s.games.filter((g) => g.record)).toHaveLength(0);
     s.games[0] = recordGame(g, s.roster);
+    expect(s.games[0].record?.formation).toBe("3-1-2");
     const once = stats(s);
+    expect(
+      Object.values(once).reduce((sum, player) => sum + player.positions.D, 0),
+    ).toBe(3);
+    expect(
+      Object.values(once).reduce((sum, player) => sum + player.positions.M, 0),
+    ).toBe(1);
+    expect(
+      Object.values(once).reduce((sum, player) => sum + player.positions.F, 0),
+    ).toBe(2);
     s.games[0] = recordGame(s.games[0], s.roster);
     expect(stats(s)).toEqual(once);
     expect(Object.values(once).reduce((a, b) => a + b.starts, 0)).toBe(7);
@@ -160,7 +177,7 @@ describe("Scheduling invariants", () => {
     g.version = g.plan.version;
     expect(g.plan.intervals[0].lineup[1]).toBe("p0");
     for (const i of g.plan.intervals)
-      expect([0, 1, 2, -1]).toContain(i.lineup.indexOf("p0"));
+      expect([1, 2, 3, -1]).toContain(i.lineup.indexOf("p0"));
     const loaded = parseBackup(JSON.stringify(s));
     expect(validate(loaded.games[0].plan!, g.attendance)).toEqual([]);
     expect(outdated(loaded.games[0], loaded.roster)).toBe(false);
@@ -229,7 +246,10 @@ describe("42-minute duration correction", () => {
       g = s.games[0];
     const legacy = generate(s, g, 42);
     delete legacy.durationMinutes;
-    legacy.signature = JSON.stringify(JSON.parse(legacy.signature).slice(2));
+    delete legacy.formation;
+    const legacyRoles = ["GK", "D", "D", "M", "F", "F", "F"] as const;
+    expect(planRoles(legacy)).toEqual(legacyRoles);
+    legacy.signature = JSON.stringify(["legacy-game-rules", g.date]);
     legacy.intervals = legacy.intervals.map((i) => ({
       ...i,
       from: (i.from * 15) / 14,
@@ -248,7 +268,7 @@ describe("42-minute duration correction", () => {
       attendance: [...g.attendance],
       starters: [...legacy.intervals[0].lineup],
       roles: Object.fromEntries(
-        legacy.intervals[0].lineup.map((id, i) => [id, roles[i]]),
+        legacy.intervals[0].lineup.map((id, i) => [id, legacyRoles[i]]),
       ),
       completed: true,
       minutes: t.total,
@@ -256,6 +276,24 @@ describe("42-minute duration correction", () => {
     };
     const saved = parseBackup(JSON.stringify(s));
     const before = stats(saved);
+    expect(
+      Object.values(before).reduce(
+        (sum, player) => sum + player.positions.D,
+        0,
+      ),
+    ).toBe(2);
+    expect(
+      Object.values(before).reduce(
+        (sum, player) => sum + player.positions.M,
+        0,
+      ),
+    ).toBe(1);
+    expect(
+      Object.values(before).reduce(
+        (sum, player) => sum + player.positions.F,
+        0,
+      ),
+    ).toBe(3);
     expect(Object.values(before).reduce((sum, p) => sum + p.minutes, 0)).toBe(
       315,
     );
@@ -275,7 +313,7 @@ describe("42-minute duration correction", () => {
   });
 });
 
-it("twelve-player screenshot regression: equal field players with at most four substitution events", () => {
+it("twelve-player screenshot regression: near-even field minutes and field shifts for both keepers", () => {
   const s = initialState(),
     g = s.games[0];
   g.date = "2026-11-28";
@@ -296,16 +334,18 @@ it("twelve-player screenshot regression: equal field players with at most four s
   const p = generate(s, g, 42),
     t = totals(p);
   expect(p.keepers.slice().sort()).toEqual(["p11", "p8"]);
+  const regularSeconds = g.attendance
+    .filter((id) => !p.keepers.includes(id))
+    .map((id) => Math.round(t.total[id] * 60));
   expect(
-    new Set(
-      g.attendance
-        .filter((id) => !p.keepers.includes(id))
-        .map((id) => Math.round(t.total[id] * 60)),
-    ).size,
-  ).toBe(1);
-  expect(transitions(p).length).toBeLessThanOrEqual(4);
+    Math.max(...regularSeconds) - Math.min(...regularSeconds),
+  ).toBeLessThanOrEqual(60);
+  for (const id of p.keepers)
+    expect(t.total[id] - t.goal[id]).toBeGreaterThanOrEqual(3);
+  expect(transitions(p).length).toBeLessThanOrEqual(7);
+  expect(p.formation).toBe("3-1-2");
   expect(renderToStaticMarkup(<Flyer game={g} plan={p} />)).toContain(
-    "Equal non-goalkeeper time:",
+    "MINUTES / EVERY PLAYER COUNTS",
   );
   expect(validate(p, g.attendance)).toEqual([]);
 });
@@ -314,9 +354,69 @@ it("prints exact seconds and never rounds a custom substitution to thirty second
   expect(clock(33.6)).toBe("33:36");
   expect(clock(25.2)).toBe("25:12");
 });
-it("uses just halftime for fourteen attending when no extra goalkeeper field shifts are needed", () => {
+it("adds field shifts for both goalkeepers when fourteen attend", () => {
   const s = setup(14),
     g = s.games[0],
-    p = generate(s, g, 42);
-  expect(transitions(p)).toHaveLength(1);
+    p = generate(s, g, 42),
+    t = totals(p);
+  for (const id of p.keepers)
+    expect(t.total[id] - t.goal[id]).toBeGreaterThanOrEqual(3);
+  expect(validate(p, g.attendance)).toEqual([]);
+});
+
+describe("Legacy kickoff-lock migration", () => {
+  for (const savedFormation of [undefined, "2-1-3"] as const) {
+    it(`maps old kickoff locks once while preserving a ${savedFormation ?? "metadata-free"} recorded flyer`, () => {
+      const state = initialState();
+      const game = state.games[0];
+      const legacy = generate(state, game, 233);
+      if (savedFormation) legacy.formation = savedFormation;
+      else delete legacy.formation;
+      game.plan = structuredClone(legacy);
+      game.finalized = {
+        plan: structuredClone(legacy),
+        date: game.date,
+        opponent: game.opponent,
+      };
+      const recorded = structuredClone(game.finalized);
+      delete game.formation;
+      game.locks = {
+        1: "p0",
+        2: "p1",
+        3: "p2",
+        4: "p3",
+        5: "p4",
+        6: "p5",
+      };
+      const loaded = parseBackup(JSON.stringify(state));
+      const migrated = loaded.games[0];
+      expect(migrated.formation).toBe("3-1-2");
+      expect(migrated.locks).toEqual({
+        1: "p0",
+        2: "p1",
+        4: "p2",
+        5: "p3",
+        6: "p4",
+      });
+      expect(Object.values(migrated.locks)).not.toContain("p5");
+      expect(migrated.lockMigrationWarning).toMatch(
+        /third-forward lock was cleared/i,
+      );
+      expect(migrated.finalized).toEqual(recorded);
+      expect(migrated.finalized!.plan.formation).toBe(savedFormation);
+      expect(planRoles(migrated.finalized!.plan)).toEqual([
+        "GK",
+        "D",
+        "D",
+        "M",
+        "F",
+        "F",
+        "F",
+      ]);
+      expect(outdated(migrated, loaded.roster)).toBe(true);
+      const reloaded = parseBackup(JSON.stringify(loaded));
+      expect(reloaded.games[0].locks).toEqual(migrated.locks);
+      expect(reloaded.games[0].finalized).toEqual(recorded);
+    });
+  }
 });

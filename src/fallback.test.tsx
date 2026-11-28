@@ -5,6 +5,7 @@ import {
   initialRoster,
   initialState,
   roles,
+  planRoles,
   stats,
   totals,
   transitions,
@@ -38,6 +39,8 @@ function roster(count = 12): State {
 // Check the usable coaching plan independently of the engine's fairness policy.
 function expectValidPlan(state: State, game: Game, plan: Plan) {
   expect(validate(plan, game.attendance)).toEqual([]);
+  expect(plan.formation).toBe("3-1-2");
+  expect(planRoles(plan)).toEqual(["GK", "D", "D", "D", "M", "F", "F"]);
   expect(plan.intervals[0].from).toBe(42);
   expect(plan.intervals.at(-1)!.to).toBe(0);
   let clock = 42;
@@ -71,6 +74,9 @@ function expectValidPlan(state: State, game: Game, plan: Plan) {
   ).toBe(294 * 60);
   expect(minutes.goal[plan.keepers[0]]).toBe(21);
   expect(minutes.goal[plan.keepers[1]]).toBe(21);
+  for (const id of plan.keepers)
+    if (!plan.goalieFieldUnavailable?.includes(id))
+      expect(minutes.total[id] - minutes.goal[id]).toBeGreaterThanOrEqual(3);
   if (game.attendance.length > 7 && !plan.keeperRestUnavailable) {
     expect(
       plan.intervals.find((interval) => interval.to === 21)!.bench,
@@ -85,12 +91,12 @@ describe("Generation continues when exact equality is impossible", () => {
     state.roster.forEach((player) => {
       player.positions = player.id === "p0" ? ["M"] : ["D", "F"];
     });
-    game.locks = { 3: "p0" };
+    game.locks = { 4: "p0" };
     const before = stats(state);
     const plan = generate(state, game, 844);
     expectValidPlan(state, game, plan);
     expect(
-      plan.intervals.every((interval) => interval.lineup[3] === "p0"),
+      plan.intervals.every((interval) => interval.lineup[4] === "p0"),
     ).toBe(true);
     expect(totals(plan).total.p0).toBe(42);
     const fieldMinutes = game.attendance
@@ -116,18 +122,21 @@ describe("Generation continues when exact equality is impossible", () => {
     expect(game.record).toBeUndefined();
   }, 30000);
 
-  it("retains the compact equal-minute twelve-player plan when there are no restrictions", () => {
+  it("keeps twelve-player minutes close to even while both keepers also play on the field", () => {
     const state = roster();
     const game = state.games[0];
     const plan = generate(state, game, 846);
     expectValidPlan(state, game, plan);
     const minutes = totals(plan);
-    for (const id of game.attendance.filter(
-      (id) => !plan.keepers.includes(id),
-    )) {
-      expect(Math.round(minutes.total[id] * 60)).toBe(25 * 60 + 12);
-    }
-    expect(transitions(plan).length).toBeLessThanOrEqual(4);
+    const regularSeconds = game.attendance
+      .filter((id) => !plan.keepers.includes(id))
+      .map((id) => Math.round(minutes.total[id] * 60));
+    expect(
+      Math.max(...regularSeconds) - Math.min(...regularSeconds),
+    ).toBeLessThanOrEqual(60);
+    for (const id of plan.keepers)
+      expect(minutes.total[id] - minutes.goal[id]).toBeGreaterThanOrEqual(3);
+    expect(transitions(plan).length).toBeLessThanOrEqual(7);
   });
 
   for (const count of [7, 8, 9, 10, 11, 12, 13, 14, 15]) {
@@ -153,7 +162,7 @@ describe("Generation continues when exact equality is impossible", () => {
     expect(
       plan.intervals.every(
         (interval) =>
-          interval.lineup[3] === (interval.from > 21 ? "p11" : "p8"),
+          interval.lineup[4] === (interval.from > 21 ? "p11" : "p8"),
       ),
     ).toBe(true);
     const minutes = totals(plan);
@@ -164,6 +173,23 @@ describe("Generation continues when exact equality is impossible", () => {
     }
     expect(plan.warnings.join(" ")).toMatch(
       /incoming goalkeeper.*cannot be benched.*halftime/i,
+    );
+  });
+
+  it("generates with a clear field-time exception if a selected goalkeeper has no eligible field positions", () => {
+    const state = roster(),
+      game = state.games[0];
+    state.roster.find((player) => player.id === "p8")!.positions = [];
+    const plan = generate(state, game, 850);
+    expectValidPlan(state, game, plan);
+    const minutes = totals(plan);
+    expect(plan.goalieFieldUnavailable).toContain("p8");
+    expect(plan.goalieFieldUnavailable).not.toContain("p11");
+    expect(minutes.total.p8).toBe(21);
+    expect(minutes.goal.p8).toBe(21);
+    expect(minutes.total.p11 - minutes.goal.p11).toBeGreaterThanOrEqual(3);
+    expect(plan.warnings.join(" ")).toMatch(
+      /field.*(?:unavailable|eligible|cannot|exception)|(?:unavailable|eligible|cannot|exception).*field/i,
     );
   });
 

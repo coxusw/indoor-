@@ -518,8 +518,8 @@ function App() {
                         {GAME_MINUTES} minutes · countdown clock
                       </p>
                       <p>
-                        <Check size={16} />1 goalkeeper · 2 defenders · 1
-                        midfielder · 3 forwards
+                        <Check size={16} />1 goalkeeper · 3 defenders · 1
+                        midfielder · 2 forwards
                       </p>
                       <p>
                         <Check size={16} />
@@ -555,6 +555,8 @@ function App() {
                     <p className="muted">
                       Automatic: primary volunteers, then Izzy, Mak, and other
                       volunteers. First-half order favors fewer prior GK starts.
+                      Both keepers also receive field time when eligible, with
+                      at least 3 minutes where feasible and a 14-minute target.
                     </p>
                     {g.date === "2026-11-07" && (
                       <div className="info">
@@ -617,7 +619,10 @@ function App() {
                     {roles.slice(1).map((r, i) => (
                       <label className="lock-row" key={i}>
                         <span>
-                          {r} {i === 0 || i === 1 ? i + 1 : i >= 3 ? i - 2 : ""}
+                          {r}
+                          {roles.filter((role) => role === r).length > 1
+                            ? ` ${roles.slice(1, i + 2).filter((role) => role === r).length}`
+                            : ""}
                         </span>
                         <select
                           value={g.locks[i + 1] || ""}
@@ -1192,6 +1197,9 @@ function HistoryEditor({
     null,
   );
   const duration = record ? recordDuration(record) : GAME_MINUTES;
+  const recordFormation = record?.formation ?? "2-1-3";
+  const defenders = recordFormation === "3-1-2" ? 3 : 2;
+  const forwards = recordFormation === "3-1-2" ? 2 : 3;
   const save = () => {
     if (!record) return;
     try {
@@ -1200,13 +1208,13 @@ function HistoryEditor({
         counts[role] = (counts[role] || 0) + 1;
       if (
         counts.GK !== 1 ||
-        counts.D !== 2 ||
+        counts.D !== defenders ||
         counts.M !== 1 ||
-        counts.F !== 3 ||
+        counts.F !== forwards ||
         Object.keys(record.roles).length !== 7
       )
         throw Error(
-          "Select exactly seven kickoff starters: 1 GK, 2 defenders, 1 midfielder and 3 forwards.",
+          `Select exactly seven kickoff starters: 1 GK, ${defenders} defenders, 1 midfielder and ${forwards} forwards.`,
         );
       if (
         record.completed &&
@@ -1291,8 +1299,9 @@ function HistoryEditor({
             Game completed — include minutes in season totals
           </label>
           <p className="muted">
-            Game length: {duration} minutes. Enter decimal minutes (e.g. 25:12 =
-            25.2).
+            Game length: {duration} minutes. Recorded formation: 1 GK,{" "}
+            {defenders} defenders, 1 midfielder, {forwards} forwards. Enter
+            decimal minutes (e.g. 25:12 = 25.2).
           </p>
           <div className="table-scroll">
             <table>

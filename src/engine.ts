@@ -2,6 +2,7 @@ import { balancedRotation } from "./optimizer";
 export { initializeScheduler } from "./optimizer";
 export const GAME_MINUTES = 42;
 export const HALF_MINUTES = GAME_MINUTES / 2;
+export type Formation = "3-1-2" | "2-1-3";
 export type Position = "D" | "M" | "F";
 export type Role = "GK" | Position;
 export interface Player {
@@ -19,6 +20,8 @@ export interface Interval {
   bench: string[];
 }
 export interface Plan {
+  formation?: Formation;
+  goalieFieldUnavailable?: string[];
   policy?: "equal-time-v2" | "near-even-v3";
   keeperRestUnavailable?: boolean;
   durationMinutes?: 42 | 45; // Missing on legacy 45-minute plans.
@@ -32,6 +35,8 @@ export interface Plan {
   generatedAt: string;
 }
 export interface Game {
+  formation?: Formation;
+  lockMigrationWarning?: string;
   id: string;
   date: string;
   opponent: string;
@@ -44,6 +49,7 @@ export interface Game {
   plan?: Plan;
   finalized?: { plan: Plan; date: string; opponent: string };
   record?: {
+    formation?: Formation;
     durationMinutes?: 42 | 45;
     attendance: string[];
     starters: string[];
@@ -58,7 +64,10 @@ export interface State {
   roster: Player[];
   games: Game[];
 }
-export const roles: Role[] = ["GK", "D", "D", "M", "F", "F", "F"];
+export const roles: Role[] = ["GK", "D", "D", "D", "M", "F", "F"];
+export function planRoles(p: Plan): Role[] {
+  return p.formation === "3-1-2" ? roles : ["GK", "D", "D", "M", "F", "F", "F"];
+}
 export const initialRoster: Player[] = [
   "Allysson Solis",
   "Amelia Cox",
@@ -86,6 +95,7 @@ export const initialRoster: Player[] = [
 export function newGame(date = new Date().toLocaleDateString("en-CA")): Game {
   return {
     id: crypto.randomUUID(),
+    formation: "3-1-2",
     date,
     opponent: "",
     attendance: [],
@@ -147,7 +157,7 @@ export function stats(state: State) {
 export function signature(g: Game, roster: Player[]) {
   return JSON.stringify([
     GAME_MINUTES,
-    "near-even-v3",
+    "3-1-2-gk-field-v4",
     g.date,
     g.attendance.slice().sort(),
     g.keepers,
@@ -187,6 +197,7 @@ export function totals(plan: Plan) {
   return { total, goal };
 }
 export function transitions(plan: Plan) {
+  const scheduleRoles = planRoles(plan);
   return plan.intervals.slice(1).map((i, k) => {
     const prev = plan.intervals[k];
     return {
@@ -195,7 +206,13 @@ export function transitions(plan: Plan) {
       in: i.lineup.filter((id) => !prev.lineup.includes(id)),
       moves: i.lineup.flatMap((id, r) =>
         prev.lineup.includes(id) && prev.lineup.indexOf(id) !== r
-          ? [{ id, from: roles[prev.lineup.indexOf(id)], to: roles[r] }]
+          ? [
+              {
+                id,
+                from: scheduleRoles[prev.lineup.indexOf(id)],
+                to: scheduleRoles[r],
+              },
+            ]
           : [],
       ),
     };
@@ -359,6 +376,8 @@ export function generate(state: State, g: Game, seed: number): Plan {
     seed,
     durationMinutes: GAME_MINUTES,
     policy: "near-even-v3",
+    formation: "3-1-2",
+    goalieFieldUnavailable: optimized.goalieFieldUnavailable,
     version: g.version + 1,
     signature: signature(g, state.roster),
     keepers,
@@ -373,6 +392,11 @@ export function generate(state: State, g: Game, seed: number): Plan {
       "Only seven attend: the incoming goalkeeper cannot rest before halftime without playing short. All seven stay on the field.",
     );
   const tt = totals(plan);
+  if (g.lockMigrationWarning) plan.warnings.push(g.lockMigrationWarning);
+  for (const id of optimized.goalieFieldUnavailable || [])
+    plan.warnings.push(
+      `${plan.names[id]} cannot be given field time with the configured eligible positions. Update her field eligibility to enable the goalkeeper field-time reward.`,
+    );
   if (
     n > 7 &&
     keepers.some((id) => tt.total[id] - tt.goal[id] < GAME_MINUTES / 3)
@@ -441,6 +465,16 @@ export function validate(p: Plan, attendance: string[]) {
     !p.intervals.find((i) => i.to === half)?.bench.includes(p.keepers[1])
   )
     errors.push("Incoming keeper must rest before halftime.");
+  if (p.formation === "3-1-2")
+    for (const id of p.keepers) {
+      if (
+        !p.goalieFieldUnavailable?.includes(id) &&
+        Math.round(((t.total[id] || 0) - (t.goal[id] || 0)) * 60) < 180
+      )
+        errors.push(
+          "Each goalkeeper must receive at least three field minutes.",
+        );
+    }
   if (p.policy === "equal-time-v2") {
     const field = attendance
       .filter((id) => !p.keepers.includes(id))
@@ -459,11 +493,12 @@ export function recordGame(g: Game, roster: Player[], completed = false): Game {
     ...g,
     finalized: { plan: structuredClone(p), date: g.date, opponent: g.opponent },
     record: {
+      formation: p.formation ?? "2-1-3",
       durationMinutes: p.durationMinutes ?? 45,
       attendance: [...g.attendance],
       starters: [...p.intervals[0].lineup],
       roles: Object.fromEntries(
-        p.intervals[0].lineup.map((id, i) => [id, roles[i]]),
+        p.intervals[0].lineup.map((id, i) => [id, planRoles(p)[i]]),
       ),
       completed,
       minutes: t.total,

@@ -1,7 +1,7 @@
 import {
   clock,
   planDuration,
-  roles,
+  planRoles,
   totals,
   transitions,
   type Game,
@@ -16,7 +16,7 @@ function fieldTimeSummary(p: Plan, t: ReturnType<typeof totals>) {
     max = Math.max(...seconds);
   if (min === max) return `Equal non-goalkeeper time: ${clock(min / 60)} each.`;
   const label =
-    p.policy === "near-even-v3"
+    p.formation === "3-1-2" || p.policy === "near-even-v3"
       ? "Near-even non-goalkeeper time"
       : "Historical plan: field-player time";
   return `${label}: ${clock(min / 60)}–${clock(max / 60)} (${clock((max - min) / 60)} gap).`;
@@ -24,13 +24,14 @@ function fieldTimeSummary(p: Plan, t: ReturnType<typeof totals>) {
 export function flyerText(g: Game, p: Plan) {
   const name = (id: string) => p.names[id];
   const t = totals(p);
+  const slotRoles = planRoles(p);
   return [
     `TOUCHLINE • ${g.date} • ${g.opponent || "Indoor soccer"} • Version ${p.version} • Seed ${p.seed}`,
-    `STARTING SEVEN: ${p.intervals[0].lineup.map((id, r) => `${roles[r]}: ${name(id)}`).join("; ")}`,
+    `STARTING SEVEN: ${p.intervals[0].lineup.map((id, r) => `${slotRoles[r]}: ${name(id)}`).join("; ")}`,
     `Goalkeepers: 1H ${name(p.keepers[0])}; 2H ${name(p.keepers[1])}`,
     ...p.intervals.map(
       (i) =>
-        `${clock(i.from)}–${clock(i.to)} | ${i.lineup.map((id, r) => `${roles[r]} ${name(id)}`).join("; ")} | BENCH: ${i.bench.map(name).join(", ") || "None"}`,
+        `${clock(i.from)}–${clock(i.to)} | ${i.lineup.map((id, r) => `${slotRoles[r]} ${name(id)}`).join("; ")} | BENCH: ${i.bench.map(name).join(", ") || "None"}`,
     ),
     ...transitions(p).map(
       (e) =>
@@ -42,7 +43,10 @@ export function flyerText(g: Game, p: Plan) {
     ),
     fieldTimeSummary(p, t),
     `${transitions(p).length} substitution event${transitions(p).length === 1 ? "" : "s"}, including halftime.`,
-    "Non-goalkeeper playing time is balanced as closely as possible, with fewer substitution events. Goalkeepers may receive extra field time when it fits the rotation.",
+    "Non-goalkeeper playing time is balanced as closely as possible, with fewer substitution events.",
+    p.formation === "3-1-2"
+      ? "Both goalkeepers are scheduled for field time as well as their half in goal when field eligibility allows. The field-time reward targets 14:00, with at least 3:00 where feasible."
+      : "Goalkeepers may receive extra field time when it fits the recorded rotation.",
     ...p.warnings,
   ].join("\n");
 }
@@ -55,6 +59,11 @@ export default function Flyer({
 }) {
   const name = (id: string) => p.names[id],
     t = totals(p);
+  const slotRoles = planRoles(p);
+  const pitchRows =
+    p.formation === "3-1-2"
+      ? [[5, 6], [4], [1, 2, 3], [0]]
+      : [[4, 5, 6], [3], [1, 2], [0]];
   return (
     <article
       className={
@@ -68,7 +77,7 @@ export default function Flyer({
           <h1>{g.opponent || "Let’s play."}</h1>
           <p>
             {g.date} · {Object.keys(p.names).length} attending ·{" "}
-            {planDuration(p)} minutes · 7v7
+            {planDuration(p)} minutes · 7v7 · {p.formation ?? "2-1-3"}
           </p>
         </div>
         <div className="version">
@@ -94,11 +103,11 @@ export default function Flyer({
         </div>
         <div className="pitch">
           <div className="pitch-circle" />
-          {[[4, 5, 6], [3], [1, 2], [0]].map((row, k) => (
+          {pitchRows.map((row, k) => (
             <div className="pitch-row" key={k}>
               {row.map((r) => (
                 <div className="player-chip" key={r}>
-                  <b>{roles[r]}</b>
+                  <b>{slotRoles[r]}</b>
                   <span>{name(p.intervals[0].lineup[r])}</span>
                 </div>
               ))}
@@ -154,7 +163,7 @@ export default function Flyer({
                   <span key={role}>
                     <strong>{role}</strong>{" "}
                     {i.lineup
-                      .filter((_, r) => roles[r] === role)
+                      .filter((_, r) => slotRoles[r] === role)
                       .map(name)
                       .join(", ")}{" "}
                   </span>
@@ -188,9 +197,11 @@ export default function Flyer({
         </div>
         <p className="bonus">
           Non-goalkeeper playing time is balanced as closely as possible, with
-          fewer substitution events. Goalkeepers may receive extra field time
-          when it fits the rotation. Actual field and goalkeeper minutes are
-          shown above.
+          fewer substitution events.{" "}
+          {p.formation === "3-1-2"
+            ? "Both goalkeepers get field time when eligibility allows: at least 3:00 where feasible, with 14:00 as the reward target."
+            : "Goalkeepers may receive extra field time when it fits this recorded rotation."}{" "}
+          Actual field and goalkeeper minutes are shown above.
         </p>
         {p.warnings.map((w) => (
           <p className="warning" key={w}>

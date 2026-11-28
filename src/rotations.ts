@@ -1,4 +1,4 @@
-// Compact, name-independent equal-time constructions. Times are whole seconds.
+// Compact, name-independent near-even constructions with field time for both keepers. Times are whole seconds.
 // Player indices 0..n-3 are field players; n-2/n-1 are the two keepers.
 // General position restrictions / kickoff locks are handled by the optimizer.
 export function compactRotation(n: number) {
@@ -20,8 +20,16 @@ export function compactRotation(n: number) {
       ];
       break;
     case 8:
-      minutes = [21, 21];
-      fields = [all, all];
+      minutes = [6.0, 6.0, 9.0, 5.5, 5.0, 5.0, 5.5];
+      fields = [
+        [0, 1, 2, 3, 4, 7],
+        [0, 1, 2, 3, 5, 7],
+        [0, 1, 2, 3, 4, 5],
+        [0, 1, 2, 4, 5, 6],
+        [0, 1, 3, 4, 5, 6],
+        [0, 2, 3, 4, 5, 6],
+        [1, 2, 3, 4, 5, 6],
+      ];
       break;
     case 9:
       minutes = [9, 6, 6, 3, 9, 9];
@@ -44,22 +52,24 @@ export function compactRotation(n: number) {
       ];
       break;
     case 11:
-      minutes = [14, 7, 7, 14];
+      minutes = [13.0, 8.0, 9.0, 8.0, 4.0];
       fields = [
-        range(0, 6),
-        range(3, 9),
-        range(3, 9),
-        [...range(0, 3), ...range(6, 9)],
+        [0, 1, 2, 3, 4, 10],
+        [0, 1, 5, 6, 7, 8],
+        [2, 5, 6, 7, 8, 9],
+        [3, 4, 5, 6, 7, 8],
+        [0, 1, 2, 3, 4, 9],
       ];
       break;
     case 12:
-      minutes = [8.4, 8.4, 4.2, 12.6, 8.4];
+      minutes = [14.0, 7.0, 9.0, 4.0, 5.0, 3.0];
       fields = [
-        range(0, 6),
-        [...range(0, 4), 6, 7],
-        range(4, 10),
-        range(4, 10),
-        [...range(0, 4), 8, 9],
+        [0, 1, 2, 3, 4, 11],
+        [0, 5, 6, 7, 8, 9],
+        [1, 5, 6, 7, 8, 9],
+        [2, 3, 4, 5, 6, 7],
+        [2, 3, 4, 8, 9, 10],
+        [0, 5, 6, 7, 8, 9],
       ];
       break;
     case 13:
@@ -72,8 +82,16 @@ export function compactRotation(n: number) {
       ];
       break;
     case 14:
-      minutes = [21, 21];
-      fields = [range(0, 6), range(6, 12)];
+      minutes = [9.0, 3.0, 3.0, 6.0, 7.0, 4.0, 10.0];
+      fields = [
+        [0, 1, 2, 3, 4, 13],
+        [5, 6, 7, 8, 9, 13],
+        [0, 5, 6, 10, 11, 13],
+        [5, 7, 8, 9, 10, 11],
+        [0, 5, 7, 8, 10, 11],
+        [6, 7, 8, 10, 11, 12],
+        [1, 2, 3, 4, 6, 9],
+      ];
       break;
     case 15:
       minutes = [9, 6, 6, 6, 6, 9];

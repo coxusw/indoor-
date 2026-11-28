@@ -44,12 +44,22 @@ const seconds = Object.fromEntries(attendance.map((id) => [id, 0]));
 for (const i of plan.intervals)
   for (const id of i.lineup) seconds[id] += Math.round((i.from - i.to) * 60);
 const regular = attendance.filter((id) => !plan.keepers.includes(id));
-assert.equal(new Set(regular.map((id) => seconds[id])).size, 1);
-assert.equal(seconds[regular[0]], 1512);
-assert.equal(plan.intervals.length - 1, 4);
+assert.equal(plan.formation, "3-1-2");
+assert(
+  Math.max(...regular.map((id) => seconds[id])) -
+    Math.min(...regular.map((id) => seconds[id])) <=
+    60,
+);
+assert(plan.intervals.length - 1 <= 7);
+for (const id of plan.keepers) {
+  const field = plan.intervals
+    .filter((i) => i.lineup.slice(1).includes(id))
+    .reduce((sum, i) => sum + Math.round((i.from - i.to) * 60), 0);
+  assert(field >= 180);
+}
 assert(
   (await page.locator("#coaching-flyer").innerText()).includes(
-    "Equal non-goalkeeper time: 25:12 each.",
+    "Near-even non-goalkeeper time:",
   ),
 );
 await page.screenshot({
@@ -77,7 +87,7 @@ await constrained.evaluate(() => {
   g.attendance = state.roster.slice(0, 12).map((p) => p.id);
   g.keepers = ["p8", "p11"];
   g.orderLocked = true;
-  g.locks = { 3: "p0" };
+  g.locks = { 4: "p0" };
   for (const p of state.roster)
     p.positions = p.id === "p0" ? ["M"] : ["D", "F"];
   localStorage.setItem("touchline-season-v1", JSON.stringify(state));
@@ -93,11 +103,12 @@ const cp = await constrained.evaluate(
   () => JSON.parse(localStorage.getItem("touchline-season-v1")).games[0].plan,
 );
 assert.equal(cp.policy, "near-even-v3");
-assert.equal(cp.intervals[0].lineup[3], "p0");
+assert.equal(cp.formation, "3-1-2");
+assert.equal(cp.intervals[0].lineup[4], "p0");
 let total = 0;
 for (const i of cp.intervals) {
   assert.equal(new Set(i.lineup).size, 7);
-  assert.equal(i.lineup[3], "p0");
+  assert.equal(i.lineup[4], "p0");
   total += Math.round((i.from - i.to) * 60) * 7;
 }
 assert.equal(total, 294 * 60);
@@ -116,6 +127,6 @@ await constrained.screenshot({
 });
 assert.deepEqual(errors, []);
 console.log(
-  "Passed: twelve-player compact equality; kickoff lock; restricted Phoenix roster generates near-even plan, matching 7v7 flyer and PNG without WASM.",
+  "Passed: twelve-player near-even minutes with keeper field shifts; kickoff lock; restricted Phoenix roster generates near-even plan, matching 7v7 flyer and PNG without WASM.",
 );
 await browser.close();

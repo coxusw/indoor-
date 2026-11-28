@@ -9,7 +9,7 @@ export interface RotationShift {
 }
 // Kept for old callers; generation no longer needs a downloaded solver or WASM.
 export async function initializeScheduler() {}
-const roles = ["D", "D", "M", "F", "F", "F"] as const;
+const roles = ["D", "D", "D", "M", "F", "F"] as const;
 const half = 1260;
 function rng(seed: number) {
   return () => {
@@ -94,6 +94,38 @@ function validateLocks(
     selected.add(id);
   }
 }
+function assignWithKeeper(
+  players: Player[],
+  gk: string,
+  locks: Record<number, string>,
+  cost: (p: Player, r: number) => number,
+  keeper?: string,
+) {
+  if (!keeper || Object.values(locks).includes(keeper))
+    return assign(players, gk, locks, cost);
+  let best: string[] | null = null,
+    bestCost = Infinity;
+  for (let r = 1; r <= 6; r++) {
+    if (locks[r] && locks[r] !== keeper) continue;
+    const line = assign(players, gk, { ...locks, [r]: keeper }, cost);
+    if (line) {
+      const value = line.slice(1).reduce(
+        (sum, id, i) =>
+          sum +
+          cost(
+            players.find((p) => p.id === id)!,
+            i + 1,
+          ),
+        0,
+      );
+      if (value < bestCost) {
+        bestCost = value;
+        best = line;
+      }
+    }
+  }
+  return best;
+}
 export function balancedRotation(
   inputPlayers: Player[],
   keepers: [string, string],
@@ -104,6 +136,7 @@ export function balancedRotation(
   intervals: RotationShift[];
   limited: boolean;
   keeperRestUnavailable?: boolean;
+  goalieFieldUnavailable?: string[];
 } {
   const rand = rng(seed ^ 0x123ab),
     regular = inputPlayers.filter((p) => !keepers.includes(p.id));
@@ -124,7 +157,7 @@ export function balancedRotation(
   for (const gk of keepers)
     if (!assign(players, gk, {}, () => 0))
       throw Error(
-        "Position eligibility cannot fill 2 defenders, 1 midfielder and 3 forwards in both halves. Broaden eligible positions before generating.",
+        "Position eligibility cannot fill 3 defenders, 1 midfielder and 2 forwards in both halves. Broaden eligible positions before generating.",
       );
   const restUnavailable =
     players.length > 7 &&
@@ -134,6 +167,9 @@ export function balancedRotation(
       {},
       () => 0,
     );
+  const goalieFieldUnavailable = keepers.filter(
+    (id, i) => !assignWithKeeper(players, keepers[1 - i], {}, () => 0, id),
+  );
   const compact = compactRotation(players.length);
   // Flexible-position locks can be satisfied by mapping locked starters onto the
   // starting patterns, instead of making the whole game depend on exact equality.
@@ -147,6 +183,13 @@ export function balancedRotation(
       gk: keepers[i.keeper],
     }));
     if (
+      keepers.every(
+        (id) =>
+          goalieFieldUnavailable.includes(id) ||
+          shifts
+            .filter((s) => s.field.includes(id))
+            .reduce((sum, s) => sum + s.seconds, 0) >= 180,
+      ) &&
       assign(
         players.filter((p) => shifts[0].field.includes(p.id)),
         keepers[0],
@@ -154,7 +197,7 @@ export function balancedRotation(
         () => 0,
       )
     )
-      return { intervals: shifts, limited: false };
+      return { intervals: shifts, limited: false, goalieFieldUnavailable };
   }
   const patterns: Array<{ lengths: number[]; first: number }> = [];
   if (compact) {
@@ -257,6 +300,44 @@ export function balancedRotation(
   }
   for (const pattern of patterns) {
     const { first } = pattern;
+    const required: Array<string | undefined> = Array(pattern.lengths.length);
+    let reserved = true;
+    for (const [keeperIndex, id] of keepers.entries()) {
+      if (goalieFieldUnavailable.includes(id)) continue;
+      const candidates = Array.from(
+        { length: pattern.lengths.length },
+        (_, i) => i,
+      )
+        .filter(
+          (i) =>
+            (keeperIndex === 0 ? i >= first : i < first) &&
+            !(players.length > 7 && !restUnavailable && i === first - 1),
+        )
+        .sort((a, b) => (keeperIndex === 0 ? b - a : a - b));
+      const index = candidates.find((i) =>
+        assignWithKeeper(
+          players.filter(
+            (p) =>
+              !(
+                players.length > 7 &&
+                !restUnavailable &&
+                i === first - 1 &&
+                p.id === keepers[1]
+              ),
+          ),
+          keepers[i < first ? 0 : 1],
+          i === 0 ? game.locks : {},
+          () => 0,
+          id,
+        ),
+      );
+      if (index === undefined) {
+        reserved = false;
+        break;
+      }
+      required[index] = id;
+    }
+    if (!reserved) continue;
     for (let restart = 0; restart < 6; restart++) {
       const shifts: RotationShift[] = [],
         played = Object.fromEntries(ids.map((id) => [id, 0]));
@@ -275,15 +356,21 @@ export function balancedRotation(
         );
         const noise = Object.fromEntries(ids.map((id) => [id, rand() * 0.3]));
         const previous = shifts.at(-1)?.lineup;
-        const line = assign(pool, gk, i === 0 ? game.locks : {}, (p, r) => {
-          const minutes = played[p.id] / 60;
-          return (
-            (keepers.includes(p.id) ? minutes - 14 : minutes) +
-            (previous?.[r] === p.id ? -0.2 : 0) +
-            (i === 0 ? (starterCosts[p.id] || 0) * 20 : 0) +
-            noise[p.id]
-          );
-        });
+        const line = assignWithKeeper(
+          pool,
+          gk,
+          i === 0 ? game.locks : {},
+          (p, r) => {
+            const minutes = played[p.id] / 60;
+            return (
+              (keepers.includes(p.id) ? minutes - 14 : minutes) +
+              (previous?.[r] === p.id ? -0.2 : 0) +
+              (i === 0 ? (starterCosts[p.id] || 0) * 20 : 0) +
+              noise[p.id]
+            );
+          },
+          required[i],
+        );
         if (!line) {
           feasible = false;
           break;
@@ -316,6 +403,7 @@ export function balancedRotation(
         const next = [...old];
         next[r] = id;
         if (other > 0) next[other] = old[r];
+        if (required[i] && !next.slice(1).includes(required[i]!)) continue;
         if (
           next
             .slice(1)
@@ -365,5 +453,6 @@ export function balancedRotation(
     intervals: best,
     limited: false,
     keeperRestUnavailable: !!restUnavailable,
+    goalieFieldUnavailable,
   };
 }

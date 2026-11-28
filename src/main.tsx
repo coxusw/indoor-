@@ -19,6 +19,9 @@ import {
 } from "lucide-react";
 import { toPng } from "html-to-image";
 import {
+  GAME_MINUTES,
+  HALF_MINUTES,
+  recordDuration,
   type State,
   type Game,
   type Player,
@@ -509,7 +512,7 @@ function App() {
                     <div className="rules-list">
                       <p>
                         <Check size={16} />
-                        45 minutes · countdown clock
+                        {GAME_MINUTES} minutes · countdown clock
                       </p>
                       <p>
                         <Check size={16} />1 goalkeeper · 2 defenders · 1
@@ -517,7 +520,7 @@ function App() {
                       </p>
                       <p>
                         <Check size={16} />
-                        Two goalkeepers · switch at 22:30
+                        Two goalkeepers · switch at {clock(HALF_MINUTES)}
                       </p>
                       <p>
                         <Check size={16} />
@@ -698,8 +701,9 @@ function App() {
                 </div>
                 {stale ? (
                   <div className="warning">
-                    This plan is outdated. Attendance, date, locks or roster
-                    settings changed. Regenerate before using or recording it.
+                    This plan is outdated. Game length, attendance, date, locks
+                    or roster settings changed. Regenerate before using or
+                    recording it.
                   </div>
                 ) : recordedView ? (
                   <div className="info">
@@ -769,8 +773,17 @@ function App() {
                 <div className="card">
                   <span>COMPLETED MINUTES</span>
                   <strong>
-                    {state.games.filter((x) => x.record?.completed).length *
-                      315}
+                    {state.games.reduce(
+                      (sum, x) =>
+                        sum +
+                        (x.record?.completed
+                          ? Object.values(x.record.minutes).reduce(
+                              (a, b) => a + b,
+                              0,
+                            )
+                          : 0),
+                      0,
+                    )}
                   </strong>
                 </div>
               </div>
@@ -1173,6 +1186,7 @@ function HistoryEditor({
   const [record, setRecord] = useState<NonNullable<Game["record"]> | null>(
     null,
   );
+  const duration = record ? recordDuration(record) : GAME_MINUTES;
   const save = () => {
     if (!record) return;
     try {
@@ -1191,11 +1205,13 @@ function HistoryEditor({
         );
       if (
         record.completed &&
-        (Object.values(record.minutes).reduce((a, b) => a + b, 0) !== 315 ||
-          Object.values(record.gkMinutes).reduce((a, b) => a + b, 0) !== 45)
+        (Object.values(record.minutes).reduce((a, b) => a + b, 0) !==
+          duration * 7 ||
+          Object.values(record.gkMinutes).reduce((a, b) => a + b, 0) !==
+            duration)
       )
         throw Error(
-          "Completed totals must equal 315 playing minutes and 45 goalkeeper minutes.",
+          `Completed totals must equal ${duration * 7} playing minutes and ${duration} goalkeeper minutes.`,
         );
       for (const id of record.attendance)
         if ((record.gkMinutes[id] || 0) > (record.minutes[id] || 0))
@@ -1264,7 +1280,8 @@ function HistoryEditor({
             Game completed — include minutes in season totals
           </label>
           <p className="muted">
-            Enter minutes as decimal numbers: 22:30 = 22.5, 37:30 = 37.5.
+            Game length: {duration} minutes. Enter minutes as decimal numbers
+            (e.g. 10:30 = 10.5).
           </p>
           <div className="table-scroll">
             <table>
@@ -1336,7 +1353,7 @@ function HistoryEditor({
                         aria-label={`Total minutes: ${p.name}`}
                         disabled={!record.attendance.includes(p.id)}
                         min="0"
-                        max="45"
+                        max={duration}
                         step="0.5"
                         value={record.minutes[p.id] || 0}
                         onChange={(e) =>
@@ -1356,7 +1373,7 @@ function HistoryEditor({
                         aria-label={`GK minutes: ${p.name}`}
                         disabled={!record.attendance.includes(p.id)}
                         min="0"
-                        max="45"
+                        max={duration}
                         step="0.5"
                         value={record.gkMinutes[p.id] || 0}
                         onChange={(e) =>
@@ -1378,10 +1395,11 @@ function HistoryEditor({
           <p className="muted">
             {record.attendance.length} attended · {record.starters.length}{" "}
             kickoff starters ·{" "}
-            {Object.values(record.minutes).reduce((a, b) => a + b, 0)} / 315
+            {Object.values(record.minutes).reduce((a, b) => a + b, 0)} /{" "}
+            {duration * 7}
             minutes ·{" "}
-            {Object.values(record.gkMinutes).reduce((a, b) => a + b, 0)} / 45 GK
-            minutes
+            {Object.values(record.gkMinutes).reduce((a, b) => a + b, 0)} /{" "}
+            {duration} GK minutes
           </p>
           <div className="button-row">
             <button className="primary" onClick={save}>

@@ -1,5 +1,6 @@
 import {
   clock,
+  planDuration,
   roles,
   totals,
   transitions,
@@ -25,7 +26,7 @@ export function flyerText(g: Game, p: Plan) {
       (id) =>
         `${name(id)}: total ${clock(t.total[id])}; field ${clock(t.total[id] - t.goal[id])}; goal ${clock(t.goal[id])}`,
     ),
-    "Goalkeeper volunteers receive extra field time, ideally 15 minutes, as a reward. Other field minutes are balanced as practical.",
+    `Goalkeeper volunteers receive extra field time, ideally ${planDuration(p) / 3} minutes, as a reward. Other field minutes are balanced as practical.`,
     ...p.warnings,
   ].join("\n");
 }
@@ -50,8 +51,8 @@ export default function Flyer({
           <div className="eyebrow">TOUCHLINE / MATCHDAY PLAN</div>
           <h1>{g.opponent || "Let’s play."}</h1>
           <p>
-            {g.date} · {Object.keys(p.names).length} attending · 45 minutes ·
-            7v7
+            {g.date} · {Object.keys(p.names).length} attending ·{" "}
+            {planDuration(p)} minutes · 7v7
           </p>
         </div>
         <div className="version">
@@ -72,7 +73,9 @@ export default function Flyer({
         </span>
       </div>
       <section>
-        <div className="section-label">45:00 / STARTING SEVEN</div>
+        <div className="section-label">
+          {clock(planDuration(p))} / STARTING SEVEN
+        </div>
         <div className="pitch">
           <div className="pitch-circle" />
           {[[4, 5, 6], [3], [1, 2], [0]].map((row, k) => (
@@ -99,7 +102,7 @@ export default function Flyer({
             <div className="sub-call" key={e.clock}>
               <strong>
                 {clock(e.clock)}
-                {e.clock === 22.5 && <small>HALFTIME</small>}
+                {e.clock === planDuration(p) / 2 && <small>HALFTIME</small>}
               </strong>
               <div>
                 <p>
@@ -162,9 +165,9 @@ export default function Flyer({
           ))}
         </div>
         <p className="bonus">
-          Goalkeeper bonus: volunteers receive additional field time, ideally
-          15:00 each. Their total minutes may be higher. All intervals keep
-          seven on the field.
+          Goalkeeper bonus: volunteers receive additional field time, ideally{" "}
+          {clock(planDuration(p) / 3)} each. Their total minutes may be higher.
+          All intervals keep seven on the field.
         </p>
         {p.warnings.map((w) => (
           <p className="warning" key={w}>
@@ -173,8 +176,8 @@ export default function Flyer({
         ))}
       </section>
       <footer>
-        45:00 kickoff → 22:30 halftime → 0:00 full time · Generated{" "}
-        {new Date(p.generatedAt).toLocaleString()}
+        {clock(planDuration(p))} kickoff → {clock(planDuration(p) / 2)} halftime
+        → 0:00 full time · Generated {new Date(p.generatedAt).toLocaleString()}
         <br />
         Use the latest version. Draft plans do not count toward season
         statistics.

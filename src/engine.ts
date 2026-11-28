@@ -1,3 +1,6 @@
+export const GAME_MINUTES = 42;
+export const HALF_MINUTES = GAME_MINUTES / 2;
+export const SHIFT_MINUTES = GAME_MINUTES / 6;
 export type Position = "D" | "M" | "F";
 export type Role = "GK" | Position;
 export interface Player {
@@ -15,6 +18,7 @@ export interface Interval {
   bench: string[];
 }
 export interface Plan {
+  durationMinutes?: 42 | 45; // Missing on legacy 45-minute plans.
   seed: number;
   version: number;
   signature: string;
@@ -37,6 +41,7 @@ export interface Game {
   plan?: Plan;
   finalized?: { plan: Plan; date: string; opponent: string };
   record?: {
+    durationMinutes?: 42 | 45;
     attendance: string[];
     starters: string[];
     roles: Record<string, Role>;
@@ -138,6 +143,7 @@ export function stats(state: State) {
 }
 export function signature(g: Game, roster: Player[]) {
   return JSON.stringify([
+    GAME_MINUTES,
     g.date,
     g.attendance.slice().sort(),
     g.keepers,
@@ -312,15 +318,17 @@ export function generate(state: State, g: Game, seed: number): Plan {
   );
   for (const lengths of patterns) {
     const froms: number[] = [];
-    let t = 45;
+    let t = GAME_MINUTES;
     for (const l of lengths) {
       froms.push(t);
-      t -= l * 7.5;
+      t -= l * SHIFT_MINUTES;
     }
-    const pre = froms.findIndex((f, i) => f - lengths[i] * 7.5 === 22.5);
+    const pre = froms.findIndex(
+      (f, i) => f - lengths[i] * SHIFT_MINUTES === HALF_MINUTES,
+    );
     const valid = (line: string[], i: number) =>
       new Set(line).size === 7 &&
-      line[0] === keepers[froms[i] > 22.5 ? 0 : 1] &&
+      line[0] === keepers[froms[i] > HALF_MINUTES ? 0 : 1] &&
       !(n > 7 && i === pre && line.includes(keepers[1])) &&
       line.every(
         (id, r) =>
@@ -340,7 +348,7 @@ export function generate(state: State, g: Game, seed: number): Plan {
       );
       const line = match(
         pool,
-        keepers[froms[i] > 22.5 ? 0 : 1],
+        keepers[froms[i] > HALF_MINUTES ? 0 : 1],
         rand,
         i === 0 ? g.locks : {},
         lines[i - 1],
@@ -420,7 +428,7 @@ export function generate(state: State, g: Game, seed: number): Plan {
         bestScore = score;
         best = lines.map((line, k) => ({
           from: froms[k],
-          to: froms[k] - lengths[k] * 7.5,
+          to: froms[k] - lengths[k] * SHIFT_MINUTES,
           lineup: [...line],
           bench: attending.filter((p) => !line.includes(p.id)).map((p) => p.id),
         }));
@@ -433,6 +441,7 @@ export function generate(state: State, g: Game, seed: number): Plan {
     );
   const plan: Plan = {
     seed,
+    durationMinutes: GAME_MINUTES,
     version: g.version + 1,
     signature: signature(g, state.roster),
     keepers,
@@ -446,14 +455,17 @@ export function generate(state: State, g: Game, seed: number): Plan {
       "Only seven attend: the incoming goalkeeper cannot rest before halftime without playing short. All seven stay on the field.",
     );
   const tt = totals(plan);
-  if (n > 7 && keepers.some((id) => tt.total[id] - tt.goal[id] < 15))
+  if (
+    n > 7 &&
+    keepers.some((id) => tt.total[id] - tt.goal[id] < GAME_MINUTES / 3)
+  )
     plan.warnings.push(
-      "Attendance or position constraints limit the 15-minute goalkeeper field-time reward. Review the totals below.",
+      "Attendance or position constraints limit the 14-minute goalkeeper field-time reward. Review the totals below.",
     );
   const field = attending
     .filter((p) => !keepers.includes(p.id))
     .map((p) => tt.total[p.id]);
-  if (Math.max(...field) - Math.min(...field) > 7.5)
+  if (Math.max(...field) - Math.min(...field) > SHIFT_MINUTES)
     plan.warnings.push(
       "The designated substitution times and position constraints produce unequal field minutes. Review the totals before kickoff.",
     );
@@ -463,7 +475,9 @@ export function generate(state: State, g: Game, seed: number): Plan {
 }
 export function validate(p: Plan, attendance: string[]) {
   const errors: string[] = [];
-  let clock = 45;
+  const duration = planDuration(p);
+  const half = duration / 2;
+  let clock: number = duration;
   for (const i of p.intervals) {
     if (i.from !== clock || i.to >= i.from)
       errors.push("Timeline gap or overlap.");
@@ -477,23 +491,23 @@ export function validate(p: Plan, attendance: string[]) {
     )
       errors.push("Invalid attendance or bench.");
     if (
-      i.lineup[0] !== p.keepers[i.from > 22.5 ? 0 : 1] ||
-      (i.from > 22.5 && i.to < 22.5)
+      i.lineup[0] !== p.keepers[i.from > half ? 0 : 1] ||
+      (i.from > half && i.to < half)
     )
       errors.push("Invalid halftime keeper split.");
   }
   if (clock !== 0) errors.push("Timeline must end at zero.");
   const t = totals(p);
-  if (Object.values(t.total).reduce((a, b) => a + b, 0) !== 315)
-    errors.push("Minutes must total 315.");
+  if (Object.values(t.total).reduce((a, b) => a + b, 0) !== duration * 7)
+    errors.push(`Minutes must total ${duration * 7}.`);
   if (
     p.keepers[0] === p.keepers[1] ||
-    p.keepers.some((id) => t.goal[id] !== 22.5)
+    p.keepers.some((id) => t.goal[id] !== half)
   )
     errors.push("Two keepers must cover one half each.");
   if (
     attendance.length > 7 &&
-    !p.intervals.find((i) => i.to === 22.5)?.bench.includes(p.keepers[1])
+    !p.intervals.find((i) => i.to === half)?.bench.includes(p.keepers[1])
   )
     errors.push("Incoming keeper must rest before halftime.");
   return errors;
@@ -507,6 +521,7 @@ export function recordGame(g: Game, roster: Player[], completed = false): Game {
     ...g,
     finalized: { plan: structuredClone(p), date: g.date, opponent: g.opponent },
     record: {
+      durationMinutes: p.durationMinutes ?? 45,
       attendance: [...g.attendance],
       starters: [...p.intervals[0].lineup],
       roles: Object.fromEntries(
@@ -520,4 +535,11 @@ export function recordGame(g: Game, roster: Player[], completed = false): Game {
 }
 export function clock(m: number) {
   return `${Math.floor(m)}:${m % 1 ? "30" : "00"}`;
+}
+
+export function planDuration(p: Plan) {
+  return p.durationMinutes ?? 45;
+}
+export function recordDuration(r: NonNullable<Game["record"]>) {
+  return r.durationMinutes ?? 45;
 }

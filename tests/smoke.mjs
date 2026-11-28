@@ -29,8 +29,19 @@ let s = await page.evaluate(() =>
 );
 assert(!s.games[0].record);
 let p = s.games[0].plan;
+assert.equal(p.durationMinutes, 42);
+assert.equal(p.intervals[0].from, 42);
+assert.equal(
+  p.intervals.reduce((sum, i) => sum + (i.from - i.to) * i.lineup.length, 0),
+  294,
+);
+assert(
+  (await page.locator("#coaching-flyer").innerText()).includes(
+    "21:00 halftime",
+  ),
+);
 assert.deepEqual(p.keepers, ["p8", "p2"]);
-assert(p.intervals.find((i) => i.to === 22.5).bench.includes("p2"));
+assert(p.intervals.find((i) => i.to === 21).bench.includes("p2"));
 const [download] = await Promise.all([
   page.waitForEvent("download"),
   page.getByRole("button", { name: "PNG", exact: true }).click(),

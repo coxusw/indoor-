@@ -21,8 +21,8 @@ Open the site in Safari on your iPhone. For a convenient icon, use **Share → A
 2. Tap attendance rows to confirm who is coming. The app accepts **every roster count of seven or more**, including 7, 8, 9, 10, 11, 12, 13, 14 and 15, as well as added players. Fewer than seven cannot generate a 7v7 plan.
 3. Choose automatic goalkeepers or select two players. Use **Lock order** to assign the selected first and second halves. A non-volunteer requires both manual selection and the explicit override checkbox. Set optional kickoff field-position locks.
 4. Press **Generate**. Review the starting formation, substitutions, bench and per-player totals on the generated flyer. Regenerate for a new seeded variation.
-5. At actual kickoff, press **Confirm Kickoff / Record Starters**. Only the seven at 45:00 receive starts. Attendance is committed once. Draft generation never changes season statistics.
-6. After the game, press **Complete game / Record minutes**. This records planned minutes; if reality differed, correct the actual attendance, kickoff roles and minutes under **Season Tracker → Edit actual results**. Use decimal minutes in that editor: 22:30 = 22.5. A repeated confirmation replaces the same record rather than adding another game.
+5. At actual kickoff, press **Confirm Kickoff / Record Starters**. Only the seven at 42:00 receive starts. Attendance is committed once. Draft generation never changes season statistics.
+6. After the game, press **Complete game / Record minutes**. This records planned minutes; if reality differed, correct the actual attendance, kickoff roles and minutes under **Season Tracker → Edit actual results**. Use decimal minutes in that editor: 10:30 = 10.5. A repeated confirmation replaces the same record rather than adding another game.
 7. **Saved Games** opens drafts/current plans or the separate **Recorded plan** snapshot captured when recording. Regenerating does not silently replace recorded results or their snapshot. Corrected results are used for stats; the snapshot remains the coaching plan, not a reconstruction of unscheduled on-field changes.
 
 New games always start with **empty attendance**. Each game saves independently and automatically. Attendance, keeper choices, date, starter locks or roster changes mark an old plan outdated; regenerate it before printing or recording. Completed history is preserved when a roster player is removed (archived).
@@ -30,11 +30,11 @@ New games always start with **empty attendance**. Each game saves independently 
 ## Scheduling rules and fairness
 
 - Exactly seven distinct available players each interval: 1 GK, 2 D, 1 M, 3 F. Field eligibility is enforced. The engine rejects contradictory locks or insufficient eligible positions rather than inventing a lineup.
-- Countdown clock 45:00 → 0:00; halftime at 22:30. Two different willing selected keepers each play exactly 22:30 in goal. With seven present, both stay on the pitch all game; the app warns that resting the incoming goalkeeper is impossible.
+- Countdown clock 42:00 → 0:00; halftime at 21:00. Two different willing selected keepers each play exactly 21:00 in goal. With seven present, both stay on the pitch all game; the app warns that resting the incoming goalkeeper is impossible.
 - With a bench, the second-half keeper must be benched immediately before halftime. This is a hard constraint, not a soft preference. Lineup changes always preserve seven players.
 - Goalkeeper selection prefers available primary volunteers Emerson and Maddie, followed by Izzy, Mak and other volunteers. Automatic order uses a seeded random draw weighted toward fewer prior first-half GK starts. For **November 7, 2026 only**, automatic selection puts Maddie first and Izzy second when available and willing; manual selections take precedence.
-- The optimizer searches designated times 30:00, 22:30, 15:00 and 7:30, with fewer events when practical and 37:30 as an additional candidate when it improves the constrained plan. Seven-player games change only at halftime.
-- Field minutes are balanced around a target while aiming for 15 additional field minutes per keeper, preserving positions and reducing substitutions, short shifts and long bench stretches. The ten-player acceptance roster achieves **37:30 each keeper and 30:00 each other player**.
+- The optimizer searches designated times 28:00, 21:00, 14:00 and 7:00, with fewer events when practical and 35:00 as an additional candidate when it improves the constrained plan. Seven-player games change only at halftime.
+- Field minutes are balanced around a target while aiming for 14 additional field minutes per keeper, preserving positions and reducing substitutions, short shifts and long bench stretches. The ten-player acceptance roster achieves **35:00 each keeper and 28:00 each other player**.
 - Kickoff starter scoring favors a lower starts/actual-attendance ratio, with seeded randomness among comparable players and a smaller position-history term. First-half GK history is tracked separately from second-half field starts. Generating is isolated from recording.
 - This is a deterministic heuristic search, not a mathematical proof of a globally optimal schedule. Fixed substitution times, position restrictions and locks can limit exact equalization. Totals and warnings remain visible for coach review. Every result goes through independent structural validation before use.
 
@@ -75,7 +75,7 @@ The production output is `dist/`. Deployment needs no environment variables or s
 
 ## Verification
 
-`npm test` covers every attendance count 7–15 with multiple seeds, unique available on-field players, formation shape, halftime keeper coverage, incoming-GK rest, full 45-minute timeline, 315-minute totals, the November exception, future randomness, volunteer override safeguards, starter locks, eligibility, deterministic replay, saved reloads, stale attendance edits, draft/stat isolation, idempotent recording and flyer schedule/transition consistency.
+`npm test` covers every attendance count 7–15 with multiple seeds, unique available on-field players, formation shape, halftime keeper coverage, incoming-GK rest, full 42-minute timeline, 294-minute totals, the November exception, future randomness, volunteer override safeguards, starter locks, eligibility, deterministic replay, saved reloads, stale attendance edits, draft/stat isolation, idempotent recording and flyer schedule/transition consistency.
 
 `tests/smoke.mjs` exercises a real Chromium phone viewport: initial attendance → generate → PNG download → kickoff → completion → reload → season table → empty future draft → saved flyer → print PDF. Run with a local dev server and Chromium installed (`CHROMIUM_PATH` can override its executable). Optional screenshot/output directory is `ARTIFACT_DIR` (defaults to `/tmp/touchline-artifacts`).
 
@@ -93,3 +93,5 @@ node tests/smoke.mjs
 - `src/style.css`: responsive blue/white design and letter print layout.
 - `src/engine.test.tsx`, `tests/smoke.mjs`: engine and real-browser checks.
 - `.github/workflows/pages.yml`: test/build/deploy pipeline.
+
+Game duration correction: new plans use 42 minutes (21-minute halves). Existing 45-minute drafts are marked outdated and must be regenerated. Recorded results and historical flyers retain their original duration and minutes; old JSON backups remain compatible. The ten-player target is now 35:00 per goalkeeper (21:00 goal + 14:00 field) and 28:00 for each other player, totaling 294 player-minutes.

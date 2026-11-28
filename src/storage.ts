@@ -1,4 +1,4 @@
-import { initialState, validate, type State } from "./engine";
+import { initialState, validate, recordDuration, type State } from "./engine";
 export const key = "touchline-season-v1";
 export function parseBackup(text: string): State {
   const s = JSON.parse(text);
@@ -39,6 +39,16 @@ export function parseBackup(text: string): State {
     )
       throw Error("Invalid game in backup.");
     games.add(g.id);
+    if (
+      g.record?.durationMinutes !== undefined &&
+      ![42, 45].includes(g.record.durationMinutes)
+    )
+      throw Error("Invalid recorded duration.");
+    if (
+      g.plan?.durationMinutes !== undefined &&
+      ![42, 45].includes(g.plan.durationMinutes)
+    )
+      throw Error("Invalid plan duration.");
     if (g.plan) {
       if (
         !Array.isArray(g.plan.intervals) ||
@@ -70,7 +80,10 @@ export function parseBackup(text: string): State {
         if (
           Object.values(map).some(
             (v) =>
-              typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 45,
+              typeof v !== "number" ||
+              !Number.isFinite(v) ||
+              v < 0 ||
+              v > recordDuration(r),
           )
         )
           throw Error("Invalid recorded minutes.");

@@ -30,14 +30,14 @@ function setup(n = 10) {
 }
 describe("Scheduling invariants", () => {
   for (const n of [7, 8, 9, 10, 11, 12, 13, 14, 15])
-    it(`${n} attending: complete valid formation, half-time keepers, 315 minutes`, () => {
+    it(`${n} attending: complete valid formation, half-time keepers, 294 minutes`, () => {
       for (const seed of [1, 23, 152]) {
         const s = setup(n),
           g = s.games[0],
           p = generate(s, g, seed);
         expect(validate(p, g.attendance)).toEqual([]);
         expect(p.keepers).toEqual(["p8", "p2"]);
-        expect(p.intervals[0].from).toBe(45);
+        expect(p.intervals[0].from).toBe(42);
         expect(p.intervals.at(-1)!.to).toBe(0);
         for (const i of p.intervals) {
           expect(i.lineup).toHaveLength(7);
@@ -46,11 +46,11 @@ describe("Scheduling invariants", () => {
           expect(i.lineup.every((id) => g.attendance.includes(id))).toBe(true);
         }
         const t = totals(p);
-        expect(Object.values(t.total).reduce((a, b) => a + b, 0)).toBe(315);
-        expect(t.goal.p8).toBe(22.5);
-        expect(t.goal.p2).toBe(22.5);
+        expect(Object.values(t.total).reduce((a, b) => a + b, 0)).toBe(294);
+        expect(t.goal.p8).toBe(21);
+        expect(t.goal.p2).toBe(21);
         if (n > 7)
-          expect(p.intervals.find((i) => i.to === 22.5)!.bench).toContain("p2");
+          expect(p.intervals.find((i) => i.to === 21)!.bench).toContain("p2");
         else expect(p.warnings.join()).toContain("cannot rest");
       }
     });
@@ -61,11 +61,11 @@ describe("Scheduling invariants", () => {
       const p = generate(s, g, seed),
         t = totals(p);
       expect(p.keepers).toEqual(["p8", "p2"]);
-      expect(t.total.p8).toBe(37.5);
-      expect(t.total.p2).toBe(37.5);
+      expect(t.total.p8).toBe(35);
+      expect(t.total.p2).toBe(35);
       for (const id of g.attendance.filter((id) => !p.keepers.includes(id)))
-        expect(t.total[id]).toBe(30);
-      expect(p.intervals.find((i) => i.to === 22.5)!.bench).toContain("p2");
+        expect(t.total[id]).toBe(28);
+      expect(p.intervals.find((i) => i.to === 21)!.bench).toContain("p2");
     }
   });
   it("rejects fewer than seven and fewer than two willing keepers", () => {
@@ -117,7 +117,7 @@ describe("Scheduling invariants", () => {
     expect(Object.values(once).reduce((a, b) => a + b.minutes, 0)).toBe(0);
     s.games[0] = recordGame(g, s.roster, true);
     expect(Object.values(stats(s)).reduce((a, b) => a + b.minutes, 0)).toBe(
-      315,
+      294,
     );
   });
   it("only kickoff players get starts, including a keeper starting in the field", () => {
@@ -196,5 +196,72 @@ describe("Scheduling invariants", () => {
     const h = stats(s);
     expect(h[recorded.record!.starters[0]].ratio).toBe(1);
     expect(h[g.plan.intervals[0].bench[0]].ratio).toBe(0);
+  });
+});
+
+describe("42-minute duration correction", () => {
+  it("uses corrected countdown events and flyer labels", () => {
+    const s = initialState(),
+      g = s.games[0],
+      p = generate(s, g, 42);
+    expect(p.durationMinutes).toBe(42);
+    expect(
+      p.intervals.every((i) => [42, 35, 28, 21, 14, 7].includes(i.from)),
+    ).toBe(true);
+    const html = renderToStaticMarkup(<Flyer game={g} plan={p} />);
+    expect(html).toContain("42:00 / STARTING SEVEN");
+    expect(html).toContain("21:00 halftime");
+    expect(html).not.toContain("45:00");
+    expect(flyerText(g, p)).toContain("42:00–");
+    expect(flyerText(g, p)).toContain("ideally 14 minutes");
+  });
+  it("loads legacy backups and preserves history while invalidating old drafts", () => {
+    const s = initialState(),
+      g = s.games[0];
+    const legacy = generate(s, g, 42);
+    delete legacy.durationMinutes;
+    legacy.signature = JSON.stringify(JSON.parse(legacy.signature).slice(1));
+    legacy.intervals = legacy.intervals.map((i) => ({
+      ...i,
+      from: (i.from * 15) / 14,
+      to: (i.to * 15) / 14,
+    }));
+    expect(validate(legacy, g.attendance)).toEqual([]);
+    const t = totals(legacy);
+    g.plan = legacy;
+    g.version = legacy.version;
+    g.finalized = {
+      plan: structuredClone(legacy),
+      date: g.date,
+      opponent: g.opponent,
+    };
+    g.record = {
+      attendance: [...g.attendance],
+      starters: [...legacy.intervals[0].lineup],
+      roles: Object.fromEntries(
+        legacy.intervals[0].lineup.map((id, i) => [id, roles[i]]),
+      ),
+      completed: true,
+      minutes: t.total,
+      gkMinutes: t.goal,
+    };
+    const saved = parseBackup(JSON.stringify(s));
+    const before = stats(saved);
+    expect(Object.values(before).reduce((sum, p) => sum + p.minutes, 0)).toBe(
+      315,
+    );
+    expect(outdated(saved.games[0], saved.roster)).toBe(true);
+    expect(renderToStaticMarkup(<Flyer game={g} plan={legacy} />)).toContain(
+      "45:00 / STARTING SEVEN",
+    );
+    saved.games[0].plan = generate(saved, saved.games[0], 23);
+    expect(validate(saved.games[0].plan, saved.games[0].attendance)).toEqual(
+      [],
+    );
+    expect(stats(saved)).toEqual(before);
+    expect(saved.games[0].finalized).toEqual(g.finalized);
+    expect(
+      parseBackup(JSON.stringify(saved)).games[0].plan?.durationMinutes,
+    ).toBe(42);
   });
 });

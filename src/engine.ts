@@ -1,4 +1,4 @@
-import { equalRotation } from "./optimizer";
+import { balancedRotation } from "./optimizer";
 export { initializeScheduler } from "./optimizer";
 export const GAME_MINUTES = 42;
 export const HALF_MINUTES = GAME_MINUTES / 2;
@@ -19,7 +19,8 @@ export interface Interval {
   bench: string[];
 }
 export interface Plan {
-  policy?: "equal-time-v2";
+  policy?: "equal-time-v2" | "near-even-v3";
+  keeperRestUnavailable?: boolean;
   durationMinutes?: 42 | 45; // Missing on legacy 45-minute plans.
   seed: number;
   version: number;
@@ -146,7 +147,7 @@ export function stats(state: State) {
 export function signature(g: Game, roster: Player[]) {
   return JSON.stringify([
     GAME_MINUTES,
-    "equal-time-v2",
+    "near-even-v3",
     g.date,
     g.attendance.slice().sort(),
     g.keepers,
@@ -315,17 +316,25 @@ export function generate(state: State, g: Game, seed: number): Plan {
       (history[p.id]?.ratio || 0) * 0.02 - rand() * 0.01,
     ]),
   );
-  const optimized = equalRotation(attending, keepers, g, seed, startingCosts);
+  const optimized = balancedRotation(
+    attending,
+    keepers,
+    g,
+    seed,
+    startingCosts,
+  );
   let remaining = GAME_MINUTES * 60;
   const best: Interval[] = [];
   for (const shift of optimized.intervals) {
-    const lineup = match(
-      attending.filter((p) => shift.field.includes(p.id)),
-      shift.gk,
-      rand,
-      best.length === 0 ? g.locks : {},
-      best.at(-1)?.lineup,
-    );
+    const lineup =
+      shift.lineup ??
+      match(
+        attending.filter((p) => shift.field.includes(p.id)),
+        shift.gk,
+        rand,
+        best.length === 0 ? g.locks : {},
+        best.at(-1)?.lineup,
+      );
     if (!lineup)
       throw Error(
         "Position eligibility or kickoff locks cannot fill the formation. Broaden eligible positions or release a lock.",
@@ -344,16 +353,17 @@ export function generate(state: State, g: Game, seed: number): Plan {
   }
   if (!best.length)
     throw Error(
-      "An equal-time plan could not be found with this position eligibility and starter locks. Broaden eligible positions or release a lock, then regenerate.",
+      "A valid formation could not be found with these eligible positions and kickoff locks. Check the positions or clear a conflicting lock.",
     );
   const plan: Plan = {
     seed,
     durationMinutes: GAME_MINUTES,
-    policy: "equal-time-v2",
+    policy: "near-even-v3",
     version: g.version + 1,
     signature: signature(g, state.roster),
     keepers,
     intervals: best,
+    keeperRestUnavailable: optimized.keeperRestUnavailable,
     warnings: [],
     names: Object.fromEntries(attending.map((p) => [p.id, p.name])),
     generatedAt: new Date().toISOString(),
@@ -373,13 +383,19 @@ export function generate(state: State, g: Game, seed: number): Plan {
   const field = attending
     .filter((p) => !keepers.includes(p.id))
     .map((p) => Math.round(tt.total[p.id] * 60));
-  if (Math.max(...field) - Math.min(...field) > 0)
-    throw Error(
-      "The equal-minute schedule could not be completed. Please regenerate or release restrictive position locks.",
+  const spread = Math.max(...field) - Math.min(...field);
+  if (spread > 0)
+    plan.warnings.push(
+      `Minutes are as close to even as possible with the current positions and locks: non-goalkeepers range from ${clock(Math.min(...field) / 60)} to ${clock(Math.max(...field) / 60)} (${clock(spread / 60)} difference).`,
     );
-  plan.warnings.push(
-    "Non-goalkeepers receive exactly equal playing time. Substitution times may vary to keep minutes equal with as few events as practical.",
-  );
+  else
+    plan.warnings.push(
+      "Non-goalkeepers receive equal playing time in this compact rotation.",
+    );
+  if (optimized.keeperRestUnavailable)
+    plan.warnings.push(
+      "The incoming goalkeeper cannot be benched before halftime with the configured field eligibility. She stays on the field to preserve 7v7, then takes over in goal.",
+    );
   const errors = validate(plan, g.attendance);
   if (errors.length) throw Error(errors.join(" "));
   return plan;
@@ -421,6 +437,7 @@ export function validate(p: Plan, attendance: string[]) {
     errors.push("Two keepers must cover one half each.");
   if (
     attendance.length > 7 &&
+    !p.keeperRestUnavailable &&
     !p.intervals.find((i) => i.to === half)?.bench.includes(p.keepers[1])
   )
     errors.push("Incoming keeper must rest before halftime.");

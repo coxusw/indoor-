@@ -66,8 +66,56 @@ const lp = await locked.evaluate(
   () => JSON.parse(localStorage.getItem("touchline-season-v1")).games[0].plan,
 );
 assert.equal(lp.intervals[0].lineup[1], "p0");
+// Reproduce the user's failure: one player must cover midfield all game.
+// Generation must continue, show the real range, and never require a remote solver.
+const constrained = await open();
+await constrained.evaluate(() => {
+  const state = JSON.parse(localStorage.getItem("touchline-season-v1"));
+  const g = state.games[0];
+  g.date = "2026-11-28";
+  g.opponent = "Phoenix";
+  g.attendance = state.roster.slice(0, 12).map((p) => p.id);
+  g.keepers = ["p8", "p11"];
+  g.orderLocked = true;
+  g.locks = { 3: "p0" };
+  for (const p of state.roster)
+    p.positions = p.id === "p0" ? ["M"] : ["D", "F"];
+  localStorage.setItem("touchline-season-v1", JSON.stringify(state));
+});
+await constrained.reload();
+const requests = [];
+constrained.on("request", (r) => requests.push(r.url()));
+await constrained
+  .getByRole("button", { name: "Generate game plan", exact: true })
+  .click();
+await constrained.locator("#coaching-flyer").waitFor({ timeout: 15000 });
+const cp = await constrained.evaluate(
+  () => JSON.parse(localStorage.getItem("touchline-season-v1")).games[0].plan,
+);
+assert.equal(cp.policy, "near-even-v3");
+assert.equal(cp.intervals[0].lineup[3], "p0");
+let total = 0;
+for (const i of cp.intervals) {
+  assert.equal(new Set(i.lineup).size, 7);
+  assert.equal(i.lineup[3], "p0");
+  total += Math.round((i.from - i.to) * 60) * 7;
+}
+assert.equal(total, 294 * 60);
+const text = await constrained.locator("#coaching-flyer").innerText();
+assert(text.includes("Near-even non-goalkeeper time:"));
+assert(!text.includes("Historical plan:"));
+assert(!requests.some((url) => url.endsWith(".wasm")));
+const [png] = await Promise.all([
+  constrained.waitForEvent("download"),
+  constrained.getByRole("button", { name: "PNG", exact: true }).click(),
+]);
+await png.saveAs("/tmp/touchline-near-even.png");
+await constrained.screenshot({
+  path: "/tmp/touchline-near-even-mobile.png",
+  fullPage: true,
+});
 assert.deepEqual(errors, []);
 console.log(
-  "Passed: twelve players equal at 25:12 with four events; exact clock labels; custom-position optimizer loads in browser and honors the locked defender.",
+  "Passed: twelve-player compact equality; kickoff lock; restricted Phoenix roster generates near-even plan, matching 7v7 flyer and PNG without WASM.",
 );
 await browser.close();

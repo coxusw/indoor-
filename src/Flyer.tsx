@@ -7,6 +7,20 @@ import {
   type Game,
   type Plan,
 } from "./engine";
+function fieldTimeSummary(p: Plan, t: ReturnType<typeof totals>) {
+  const seconds = Object.keys(t.total)
+    .filter((id) => !p.keepers.includes(id))
+    .map((id) => Math.round(t.total[id] * 60));
+  if (!seconds.length) return "Field-player times unavailable.";
+  const min = Math.min(...seconds),
+    max = Math.max(...seconds);
+  if (min === max) return `Equal non-goalkeeper time: ${clock(min / 60)} each.`;
+  const label =
+    p.policy === "near-even-v3"
+      ? "Near-even non-goalkeeper time"
+      : "Historical plan: field-player time";
+  return `${label}: ${clock(min / 60)}–${clock(max / 60)} (${clock((max - min) / 60)} gap).`;
+}
 export function flyerText(g: Game, p: Plan) {
   const name = (id: string) => p.names[id];
   const t = totals(p);
@@ -26,7 +40,9 @@ export function flyerText(g: Game, p: Plan) {
       (id) =>
         `${name(id)}: total ${clock(t.total[id])}; field ${clock(t.total[id] - t.goal[id])}; goal ${clock(t.goal[id])}`,
     ),
-    "Goalkeepers may receive extra field time when it fits the compact rotation. Equal non-goalkeeper minutes and fewer substitution events take priority.",
+    fieldTimeSummary(p, t),
+    `${transitions(p).length} substitution event${transitions(p).length === 1 ? "" : "s"}, including halftime.`,
+    "Non-goalkeeper playing time is balanced as closely as possible, with fewer substitution events. Goalkeepers may receive extra field time when it fits the rotation.",
     ...p.warnings,
   ].join("\n");
 }
@@ -39,11 +55,6 @@ export default function Flyer({
 }) {
   const name = (id: string) => p.names[id],
     t = totals(p);
-  const fieldPlayers = Object.keys(t.total).filter(
-    (id) => !p.keepers.includes(id),
-  );
-  const equalField =
-    new Set(fieldPlayers.map((id) => Math.round(t.total[id] * 60))).size === 1;
   return (
     <article
       className={
@@ -159,12 +170,8 @@ export default function Flyer({
       <section>
         <div className="section-label">MINUTES / EVERY PLAYER COUNTS</div>
         <p className="bonus">
-          <b>
-            {equalField
-              ? `Equal non-goalkeeper time: ${clock(t.total[fieldPlayers[0]])} each.`
-              : "Historical plan: field-player minutes vary."}
-          </b>{" "}
-          {transitions(p).length} substitution event
+          <b>{fieldTimeSummary(p, t)}</b> {transitions(p).length} substitution
+          event
           {transitions(p).length === 1 ? "" : "s"}, including halftime.
           Goalkeeper field time is shown separately below.
         </p>
@@ -180,9 +187,10 @@ export default function Flyer({
           ))}
         </div>
         <p className="bonus">
-          Goalkeepers may receive extra field time when it fits the compact
-          rotation. Equal non-goalkeeper minutes and fewer substitution events
-          take priority. Actual field and goalkeeper minutes are shown above.
+          Non-goalkeeper playing time is balanced as closely as possible, with
+          fewer substitution events. Goalkeepers may receive extra field time
+          when it fits the rotation. Actual field and goalkeeper minutes are
+          shown above.
         </p>
         {p.warnings.map((w) => (
           <p className="warning" key={w}>

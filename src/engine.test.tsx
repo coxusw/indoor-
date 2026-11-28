@@ -222,7 +222,7 @@ describe("42-minute duration correction", () => {
     expect(html).toContain("21:00 halftime");
     expect(html).not.toContain("45:00");
     expect(flyerText(g, p)).toContain("42:00–");
-    expect(flyerText(g, p)).toContain("Equal non-goalkeeper minutes");
+    expect(flyerText(g, p)).toContain("Equal non-goalkeeper time:");
   });
   it("loads legacy backups and preserves history while invalidating old drafts", () => {
     const s = initialState(),

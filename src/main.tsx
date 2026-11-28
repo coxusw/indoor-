@@ -527,7 +527,7 @@ function App() {
                       </p>
                       <p>
                         <Check size={16} />
-                        Equal non-goalkeeper minutes + fewer substitutions
+                        Near-even non-goalkeeper minutes + fewer substitutions
                       </p>
                     </div>
                     <button

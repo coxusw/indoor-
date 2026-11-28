@@ -4,6 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -19,6 +20,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Prefer GitHub Actions publishing
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/pages" --method PUT -f build_type=workflow --silent
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -35,6 +41,27 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     steps:
+      - name: Wait for competing branch-based Pages publishers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          pages_quiet_reads=0
+          for pages_attempt in {1..36}; do
+            pages_active=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '[.workflow_runs[] | select((.path == "dynamic/pages/pages-build-deployment" or .name == "pages build and deployment") and .status != "completed")] | length')
+            if [ "$pages_active" -eq 0 ]; then
+              pages_quiet_reads=$((pages_quiet_reads + 1))
+              if [ "$pages_quiet_reads" -ge 2 ]; then break; fi
+            else
+              pages_quiet_reads=0
+            fi
+            echo "Waiting for $pages_active branch-based Pages publisher(s)."
+            sleep 5
+          done
+          if [ "$pages_quiet_reads" -lt 2 ]; then
+            echo "::error::A branch-based Pages publisher is still active. Refusing to race it."
+            exit 1
+          fi
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
